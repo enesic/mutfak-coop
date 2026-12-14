@@ -10,12 +10,19 @@ import type {
   PlayerState,
   PotItem,
   RecipeId,
+  RestaurantCustomization,
   SfxType,
   StationState,
   StationType,
   UpgradeId,
 } from '../types/game';
-import { LAYOUT_LEGEND, getLevel, getSpawnPoints } from './levels';
+import {
+  LAYOUT_LEGEND,
+  getLevel,
+  getSpawnPoints,
+  getSpawnPointsFromLayout,
+  validateCustomLayout,
+} from './levels';
 import {
   RECIPES,
   addIngredientToPlate,
@@ -30,7 +37,12 @@ import {
   emptyPot,
   pourPotToPlate,
 } from './recipes';
-import { UPGRADES, createDefaultUpgrades, getUpgradeMultipliers } from './upgrades';
+import {
+  UPGRADES,
+  createDefaultUpgrades,
+  getUpgradeMultipliers,
+  normalizeCustomization,
+} from './upgrades';
 
 // ---------------------------------------------------------------------------
 // Tunables
@@ -188,22 +200,38 @@ export function computeEarnedStars(score: number, thresholds: [number, number, n
 // ---------------------------------------------------------------------------
 // State creation
 // ---------------------------------------------------------------------------
+function resolveLevelLayout(levelId: number, customization: RestaurantCustomization): string[] {
+  const level = getLevel(levelId);
+  const custom = customization.customLayouts[level.id];
+  if (custom && validateCustomLayout(custom, level).valid) {
+    return custom;
+  }
+  return level.layout;
+}
+
 export function createInitialState(
   levelId = 1,
   upgrades?: Partial<Record<UpgradeId, number>>,
+  customization?: Partial<RestaurantCustomization>,
 ): GameState {
   const level = getLevel(levelId);
   const normalizedUpgrades = normalizeUpgradeRecord(upgrades);
+  const cust = normalizeCustomization(customization);
+  const activeLayout = resolveLevelLayout(level.id, cust);
   const mult = getUpgradeMultipliers(normalizedUpgrades);
   const dayDuration = level.dayDuration + mult.extraTime;
-  const spawns = getSpawnPoints(level);
+  const spawns = getSpawnPointsFromLayout(activeLayout);
+  const theme = cust.themeOverride === 'level' ? level.theme : cust.themeOverride;
 
   const state: GameState = {
     gridWidth: GRID_WIDTH,
     gridHeight: GRID_HEIGHT,
     levelId: level.id,
     levelName: level.name,
-    theme: level.theme,
+    restaurantName: cust.restaurantName,
+    theme,
+    counterStyle: cust.counterStyle,
+    chefCustomizations: [{ ...cust.chefs[0] }, { ...cust.chefs[1] }],
     allowedRecipes: [...level.allowedRecipes],
     starThresholds: [...level.starThresholds] as [number, number, number],
     earnedStars: 0,
@@ -218,7 +246,7 @@ export function createInitialState(
     ordersCompleted: 0,
     ordersFailed: 0,
     players: { p1: createPlayer('p1', 'Şef 1', 0, spawns[0]) },
-    stations: makeStationsFromLayout(level.layout, level.allowedRecipes.includes('soup')),
+    stations: makeStationsFromLayout(activeLayout, level.allowedRecipes.includes('soup')),
     orders: [],
     pendingPlateReturns: [],
     events: [],
@@ -233,17 +261,47 @@ export function startGame(
   state: GameState,
   levelId?: number,
   upgrades?: Partial<Record<UpgradeId, number>>,
+  customization?: Partial<RestaurantCustomization>,
 ): void {
   const targetLevelId = levelId ?? state.levelId;
   const targetUpgrades = upgrades ?? state.upgrades;
-  const fresh = createInitialState(targetLevelId, targetUpgrades);
-  const spawns = getSpawnPoints(getLevel(fresh.levelId));
+  const effectiveCustomization: Partial<RestaurantCustomization> = customization ?? {
+    restaurantName: state.restaurantName,
+    themeOverride: levelId === undefined ? state.theme : 'level',
+    counterStyle: state.counterStyle,
+    chefs: [{ ...state.chefCustomizations[0] }, { ...state.chefCustomizations[1] }],
+    customLayouts: {},
+  };
+  const fresh = createInitialState(targetLevelId, targetUpgrades, effectiveCustomization);
+  const cust = normalizeCustomization(effectiveCustomization);
+  const spawns = getSpawnPointsFromLayout(resolveLevelLayout(fresh.levelId, cust));
   const players: Record<string, PlayerState> = {};
   for (const id of Object.keys(state.players).sort()) {
     const old = state.players[id];
     players[id] = createPlayer(old.id, old.name, old.colorIndex, spawns[old.colorIndex]);
   }
   Object.assign(state, fresh, { players, phase: 'playing' as const });
+}
+
+/**
+ * Updates `state` in place for live 3D preview in menu/design mode (level layout, theme,
+ * counter style, restaurant name, and chef cosmetics) without leaving the current phase.
+ */
+export function applyCustomizationPreview(
+  state: GameState,
+  levelId: number,
+  customization: Partial<RestaurantCustomization>,
+): void {
+  const prevPhase = state.phase;
+  const cust = normalizeCustomization(customization);
+  const fresh = createInitialState(levelId, state.upgrades, cust);
+  const spawns = getSpawnPointsFromLayout(resolveLevelLayout(fresh.levelId, cust));
+  const players: Record<string, PlayerState> = {};
+  for (const id of Object.keys(state.players).sort()) {
+    const old = state.players[id];
+    players[id] = createPlayer(old.id, old.name, old.colorIndex, spawns[old.colorIndex]);
+  }
+  Object.assign(state, fresh, { players, phase: prevPhase });
 }
 
 /** Convenience helper to drain queued SFX from `state.sfxQueue`. */

@@ -1,5 +1,15 @@
-import type { PlayerProgress, UpgradeDefinition, UpgradeId } from '../types/game';
-import { LEVELS } from './levels';
+import type {
+  ChefColorId,
+  ChefCustomization,
+  ChefHatStyle,
+  CounterStyle,
+  FloorTheme,
+  PlayerProgress,
+  RestaurantCustomization,
+  UpgradeDefinition,
+  UpgradeId,
+} from '../types/game';
+import { LEVELS, getLevel, validateCustomLayout } from './levels';
 
 export const UPGRADES: UpgradeDefinition[] = [
   {
@@ -48,6 +58,12 @@ export const UPGRADE_IDS: UpgradeId[] = UPGRADES.map((u) => u.id);
 
 export const PROGRESS_STORAGE_KEY = 'mutfak-coop-progress-v1';
 
+const VALID_THEMES = new Set<FloorTheme | 'level'>(['level', 'bistro', 'terracotta', 'diner', 'sage', 'royal']);
+const VALID_COUNTERS = new Set<CounterStyle>(['oak', 'walnut', 'marble', 'mint']);
+const VALID_CHEF_COLORS = new Set<ChefColorId>(['coral', 'teal', 'lavender', 'gold', 'forest', 'rose']);
+const VALID_CHEF_HATS = new Set<ChefHatStyle>(['toque', 'bandana', 'crown']);
+const MAX_RESTAURANT_NAME_LENGTH = 22;
+
 export interface UpgradeMultipliers {
   stoveSpeed: number;
   chopSpeed: number;
@@ -61,6 +77,67 @@ export function createDefaultUpgrades(): Record<UpgradeId, number> {
   return { fast_stove: 0, sharp_knife: 0, turbo_sink: 0, extra_time: 0, non_slip_shoes: 0 };
 }
 
+export function createDefaultCustomization(): RestaurantCustomization {
+  return {
+    restaurantName: 'Bizim Mutfak',
+    themeOverride: 'level',
+    counterStyle: 'oak',
+    chefs: [
+      { color: 'coral', hat: 'toque' },
+      { color: 'teal', hat: 'toque' },
+    ],
+    customLayouts: {},
+  };
+}
+
+function normalizeChefCustomization(raw: unknown, fallback: ChefCustomization): ChefCustomization {
+  if (!raw || typeof raw !== 'object') return { ...fallback };
+  const r = raw as Partial<ChefCustomization>;
+  const color = typeof r.color === 'string' && VALID_CHEF_COLORS.has(r.color as ChefColorId)
+    ? (r.color as ChefColorId)
+    : fallback.color;
+  const hat = typeof r.hat === 'string' && VALID_CHEF_HATS.has(r.hat as ChefHatStyle)
+    ? (r.hat as ChefHatStyle)
+    : fallback.hat;
+  return { color, hat };
+}
+
+export function normalizeCustomization(raw: unknown): RestaurantCustomization {
+  const d = createDefaultCustomization();
+  if (!raw || typeof raw !== 'object') return d;
+  const r = raw as Partial<RestaurantCustomization>;
+
+  if (typeof r.restaurantName === 'string') {
+    const trimmed = r.restaurantName.trim().slice(0, MAX_RESTAURANT_NAME_LENGTH).trim();
+    d.restaurantName = trimmed || d.restaurantName;
+  }
+  if (typeof r.themeOverride === 'string' && VALID_THEMES.has(r.themeOverride as FloorTheme | 'level')) {
+    d.themeOverride = r.themeOverride as FloorTheme | 'level';
+  }
+  if (typeof r.counterStyle === 'string' && VALID_COUNTERS.has(r.counterStyle as CounterStyle)) {
+    d.counterStyle = r.counterStyle as CounterStyle;
+  }
+  if (Array.isArray(r.chefs)) {
+    d.chefs = [
+      normalizeChefCustomization(r.chefs[0], d.chefs[0]),
+      normalizeChefCustomization(r.chefs[1], d.chefs[1]),
+    ];
+  }
+  if (r.customLayouts && typeof r.customLayouts === 'object') {
+    for (const [k, v] of Object.entries(r.customLayouts as Record<string, unknown>)) {
+      const levelId = Number(k);
+      if (!Number.isInteger(levelId) || levelId < 1 || levelId > LEVELS.length) continue;
+      if (!Array.isArray(v) || !v.every((row) => typeof row === 'string')) continue;
+      const layout = v as string[];
+      const level = getLevel(levelId);
+      if (validateCustomLayout(layout, level).valid) {
+        d.customLayouts[levelId] = [...layout];
+      }
+    }
+  }
+  return d;
+}
+
 export function createDefaultProgress(): PlayerProgress {
   return {
     coins: 0,
@@ -68,6 +145,7 @@ export function createDefaultProgress(): PlayerProgress {
     levelStars: {},
     upgrades: createDefaultUpgrades(),
     soundEnabled: true,
+    customization: createDefaultCustomization(),
   };
 }
 
@@ -129,7 +207,7 @@ function getStorage(): Storage | null {
   }
 }
 
-/** Sanitizes arbitrary parsed data into a valid PlayerProgress. */
+/** Sanitizes arbitrary parsed data into a valid PlayerProgress (backwards-compatible with older saves). */
 export function normalizeProgress(raw: unknown): PlayerProgress {
   const d = createDefaultProgress();
   if (!raw || typeof raw !== 'object') return d;
@@ -146,6 +224,7 @@ export function normalizeProgress(raw: unknown): PlayerProgress {
     for (const u of UPGRADES) d.upgrades[u.id] = clampLevel((r.upgrades as Record<string, unknown>)[u.id], u.maxLevel);
   }
   if (typeof r.soundEnabled === 'boolean') d.soundEnabled = r.soundEnabled;
+  d.customization = normalizeCustomization(r.customization);
   return d;
 }
 

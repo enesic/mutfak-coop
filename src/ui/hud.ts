@@ -6,12 +6,22 @@ import type {
   LevelDefinition,
   OrderState,
   PlayerProgress,
+  RestaurantCustomization,
   StationState,
   UpgradeDefinition,
   UpgradeId,
 } from '../types/game';
 import { ICONS } from './icons';
-import { RECIPE_VIEWS, buildCoopScreen, buildMenuScreen, buildShopScreen, buildSummaryScreen } from './screens';
+import {
+  RECIPE_VIEWS,
+  buildCoopScreen,
+  buildDesignerScreen,
+  buildMenuScreen,
+  buildRecipeBookScreen,
+  buildShopScreen,
+  buildSummaryScreen,
+  type DesignTab,
+} from './screens';
 
 type Projector = (x: number, y: number, z: number) => { x: number; y: number; visible: boolean };
 
@@ -26,6 +36,10 @@ export interface HUDCallbacks {
   onLeaveRoom: () => void;
   onStartCoopMatch: () => void;
   onSelectCoopLevel: (levelId: number) => void;
+  onUpdateCustomization: (patch: Partial<RestaurantCustomization>) => void;
+  onDesignLevelChange: (levelId: number) => void;
+  onResetLevelLayout: (levelId: number) => void;
+  onDesignModeChange: (active: boolean, tab: 'layout' | 'decor' | 'chefs', levelId: number) => void;
 }
 
 interface StationOverlay {
@@ -99,6 +113,7 @@ export class GameHUD {
       <div class="hud-topright">
         <div class="hud-row">
           <div class="pill level-pill">Sv. 1</div>
+          <button type="button" class="icon-btn hud-recipes" aria-label="Tarifler" title="Tarif Kitabı"><i class="ico">${ICONS.book}</i></button>
           <button type="button" class="icon-btn hud-sound" aria-label="Ses"><i class="ico"></i></button>
           <button type="button" class="icon-btn hud-menu" aria-label="Menü"><i class="ico">${ICONS.back}</i></button>
           <div class="pill clock-pill"><i class="ico">${ICONS.clock}</i><span class="clock-time">0:00</span></div>
@@ -127,7 +142,14 @@ export class GameHUD {
     this.soundBtn = q('.hud-sound');
     this.coopBadge = q('.coop-hud-badge');
     this.soundBtn.addEventListener('click', () => this.callbacks.onToggleSound());
-    q<HTMLButtonElement>('.hud-menu').addEventListener('click', () => this.callbacks.onBackToMenu());
+    q<HTMLButtonElement>('.hud-recipes').addEventListener('click', () => {
+      this.recipeBookOpen = !this.recipeBookOpen;
+      this.forceOverlay();
+    });
+    q<HTMLButtonElement>('.hud-menu').addEventListener('click', () => {
+      this.recipeBookOpen = false;
+      this.callbacks.onBackToMenu();
+    });
     (this.rotatePill.querySelector('.rotate-x') as HTMLButtonElement).addEventListener('click', () => {
       this.rotateDismissed = true;
       this.checkRotate();
@@ -156,8 +178,11 @@ export class GameHUD {
     this.coopRef = coop;
     this.lastState = state;
     if (state.phase !== this.phase) {
+      const wasDesign = this.mode === 'design';
       this.phase = state.phase;
+      this.recipeBookOpen = false;
       this.mode = state.phase === 'menu' && coop.role !== 'solo' ? 'coop' : 'main';
+      if (wasDesign) this.callbacks.onDesignModeChange(false, this.designTab, this.designLevelId);
       this.hudRoot.classList.toggle('hud-hidden', state.phase === 'menu');
     }
     if (state.phase === 'menu' && coop.status === 'disconnected' && this.mode === 'main') {
@@ -322,26 +347,60 @@ export class GameHUD {
   }
 
   private overlaySig = '';
+  private recipeBookOpen = false;
+  private designTab: DesignTab = 'layout';
+  private designLevelId = 1;
+  private designSelectedLabel: string | null = null;
+  private designError: string | null = null;
+
+  isRecipeBookOpen(): boolean {
+    return this.recipeBookOpen || this.mode === 'recipes';
+  }
+
+  isLayoutDesignerOpen(): boolean {
+    return this.mode === 'design' && this.designTab === 'layout';
+  }
+
+  setDesignFeedback(selectedLabel: string | null, errorMessage: string | null): void {
+    this.designSelectedLabel = selectedLabel;
+    this.designError = errorMessage;
+    if (this.mode === 'design' && this.designTab === 'layout') {
+      this.forceOverlay();
+    }
+  }
 
   private renderOverlay(state: GameState): void {
     const progress = this.progressRef;
     const coop = this.coopRef;
-    if (state.phase === 'playing' || !progress || !coop) {
+    const showInGameBook = state.phase === 'playing' && this.recipeBookOpen;
+    if ((state.phase === 'playing' && !showInGameBook) || !progress || !coop) {
       this.overlayRoot.innerHTML = '';
-      this.overlayRoot.classList.remove('active');
+      this.overlayRoot.classList.remove('active', 'designer-live', 'designer-peek');
       this.overlaySig = '';
       return;
     }
+
+    const isDesign = !showInGameBook && this.mode === 'design' && state.phase === 'menu';
+    const isDecorTab = isDesign && this.designTab === 'decor';
+    const cust = progress.customization;
     const upg = progress.upgrades;
     const sig = [
       state.phase,
-      this.mode,
+      showInGameBook ? 'in_book' : this.mode,
       this.selectedLevel,
+      this.designTab,
+      this.designLevelId,
+      this.designSelectedLabel ?? '',
+      this.designError ?? '',
       progress.coins,
       progress.unlockedLevel,
       progress.soundEnabled ? 1 : 0,
       JSON.stringify(progress.levelStars),
       JSON.stringify(upg),
+      isDecorTab ? '__decor__' : cust?.restaurantName ?? '',
+      cust?.themeOverride ?? '',
+      cust?.counterStyle ?? '',
+      JSON.stringify(cust?.chefs ?? []),
       coop.role,
       coop.transport,
       coop.status,
@@ -356,8 +415,56 @@ export class GameHUD {
     this.overlaySig = sig;
     this.overlayRoot.innerHTML = '';
     this.overlayRoot.classList.add('active');
+    this.overlayRoot.classList.toggle('designer-live', isDesign && this.designTab === 'layout');
+    this.overlayRoot.classList.toggle('designer-peek', isDesign && this.designTab !== 'layout');
+
     let node: HTMLElement;
-    if (this.mode === 'shop') {
+    if (showInGameBook || this.mode === 'recipes') {
+      node = buildRecipeBookScreen({
+        inGame: showInGameBook,
+        onClose: () => {
+          this.recipeBookOpen = false;
+          if (this.mode === 'recipes') this.setMode('main');
+          else this.forceOverlay();
+        },
+      });
+    } else if (isDesign) {
+      node = buildDesignerScreen({
+        tab: this.designTab,
+        levelId: this.designLevelId,
+        levels: this.levelsRef,
+        progress,
+        selectedLabel: this.designSelectedLabel,
+        errorMessage: this.designError,
+        onTabChange: (tab) => {
+          this.designTab = tab;
+          this.designSelectedLabel = null;
+          this.designError = null;
+          this.callbacks.onDesignModeChange(true, tab, this.designLevelId);
+          this.forceOverlay();
+        },
+        onLevelChange: (id) => {
+          this.designLevelId = id;
+          this.designSelectedLabel = null;
+          this.designError = null;
+          this.callbacks.onDesignLevelChange(id);
+          this.callbacks.onDesignModeChange(true, this.designTab, id);
+          this.forceOverlay();
+        },
+        onUpdateCustomization: (patch) => this.callbacks.onUpdateCustomization(patch),
+        onResetLayout: (id) => {
+          this.designSelectedLabel = null;
+          this.designError = null;
+          this.callbacks.onResetLevelLayout(id);
+          this.forceOverlay();
+        },
+        onClose: () => {
+          this.designSelectedLabel = null;
+          this.designError = null;
+          this.setMode('main');
+        },
+      });
+    } else if (this.mode === 'shop') {
       node = buildShopScreen({
         progress,
         upgrades: this.upgradesRef,
@@ -389,6 +496,14 @@ export class GameHUD {
           this.forceOverlay();
         },
         onPlay: (id) => this.callbacks.onStartLevel(id),
+        onRecipes: () => this.setMode('recipes'),
+        onDesign: () => {
+          this.designLevelId = this.selectedLevel || 1;
+          this.designTab = 'layout';
+          this.designSelectedLabel = null;
+          this.designError = null;
+          this.setMode('design');
+        },
         onShop: () => this.setMode('shop'),
         onCoop: () => this.setMode('coop'),
         onToggleSound: () => this.callbacks.onToggleSound(),
@@ -412,13 +527,19 @@ export class GameHUD {
     this.overlayRoot.appendChild(node);
   }
 
-  private mode: 'main' | 'shop' | 'coop' = 'main';
+  private mode: 'main' | 'shop' | 'coop' | 'recipes' | 'design' = 'main';
   private selectedLevel = 1;
   private selectionInit = false;
   private lastState: GameState | null = null;
 
-  private setMode(m: 'main' | 'shop' | 'coop'): void {
+  private setMode(m: 'main' | 'shop' | 'coop' | 'recipes' | 'design'): void {
+    const prev = this.mode;
     this.mode = m;
+    if (m === 'design' && prev !== 'design') {
+      this.callbacks.onDesignModeChange(true, this.designTab, this.designLevelId);
+    } else if (prev === 'design' && m !== 'design') {
+      this.callbacks.onDesignModeChange(false, this.designTab, this.designLevelId);
+    }
     this.forceOverlay();
   }
 

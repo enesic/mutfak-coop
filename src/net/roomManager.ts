@@ -155,7 +155,19 @@ export function hydrateGameState(raw: unknown): GameState {
     gridHeight: s.gridHeight ?? 7,
     levelId: s.levelId ?? 1,
     levelName: s.levelName ?? '',
+    restaurantName: s.restaurantName ?? 'Bizim Mutfak',
     theme: s.theme ?? 'bistro',
+    counterStyle: s.counterStyle ?? 'oak',
+    chefCustomizations:
+      Array.isArray(s.chefCustomizations) && s.chefCustomizations.length === 2
+        ? [
+            { color: s.chefCustomizations[0]?.color ?? 'coral', hat: s.chefCustomizations[0]?.hat ?? 'toque' },
+            { color: s.chefCustomizations[1]?.color ?? 'teal', hat: s.chefCustomizations[1]?.hat ?? 'toque' },
+          ]
+        : [
+            { color: 'coral', hat: 'toque' },
+            { color: 'teal', hat: 'toque' },
+          ],
     allowedRecipes: Array.isArray(s.allowedRecipes) ? s.allowedRecipes : ['salad'],
     starThresholds:
       Array.isArray(s.starThresholds) && s.starThresholds.length === 3

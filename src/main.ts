@@ -1,8 +1,15 @@
-import { LEVELS } from './game/levels';
+import {
+  LEVELS,
+  getLevel,
+  swapLayoutTiles,
+  validateCustomLayout
+} from './game/levels';
 import {
   addPlayer,
+  applyCustomizationPreview,
   createInitialState,
   drainSfxQueue,
+  getStation,
   removePlayer,
   startGame,
   stepSimulation
@@ -19,12 +26,58 @@ import { KitchenSceneManager } from './render/sceneManager';
 import { InputController } from './ui/controls';
 import { GameHUD } from './ui/hud';
 import { SoundEngine } from './ui/sound';
-import type { GameState, PlayerInput, UpgradeId } from './types/game';
+import type {
+  GameState,
+  PlayerInput,
+  RestaurantCustomization,
+  StationState,
+  UpgradeId
+} from './types/game';
 
 const HOST_PLAYER_ID = 'p1';
 const GUEST_PLAYER_ID = 'p2';
 const FIXED_DT = 1 / 60;
 const MAX_FRAME_DT = 0.05;
+
+function getStationTurkishLabel(station: StationState | null | undefined): string {
+  if (!station) return 'Karo';
+  switch (station.type) {
+    case 'floor':
+      return 'Zemin';
+    case 'counter':
+      return 'Tezgâh';
+    case 'cutting_board':
+      return 'Kesme Tahtası';
+    case 'stove':
+      return 'Ocak';
+    case 'sink':
+      return 'Lavabo';
+    case 'plate_rack':
+      return 'Temiz Tabaklar';
+    case 'plate_return':
+      return 'Kirli Tabak Dönüşü';
+    case 'serving_window':
+      return 'Servis Penceresi';
+    case 'trash':
+      return 'Çöp Kutusu';
+    case 'crate': {
+      switch (station.crateIngredient) {
+        case 'lettuce':
+          return 'Marul Kasası';
+        case 'tomato':
+          return 'Domates Kasası';
+        case 'meat':
+          return 'Et Kasası';
+        case 'bun':
+          return 'Ekmek Kasası';
+        case 'cheese':
+          return 'Peynir Kasası';
+        default:
+          return 'Malzeme Kasası';
+      }
+    }
+  }
+}
 
 function bootstrap(): void {
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
@@ -37,12 +90,15 @@ function bootstrap(): void {
   }
 
   let progress = loadProgress();
-  let state: GameState = createInitialState(1, progress.upgrades);
+  let state: GameState = createInitialState(1, progress.upgrades, progress.customization);
   const scene = new KitchenSceneManager(canvas, state);
   const input = new InputController(controlsRoot);
   const sound = new SoundEngine(progress.soundEnabled);
   const room = new RoomManager();
   input.setVisible(false);
+
+  let designLevelId = 1;
+  let selectedDesignTile: { gx: number; gz: number } | null = null;
 
   const unlockAudioOnce = (): void => {
     sound.unlock();
@@ -71,7 +127,7 @@ function bootstrap(): void {
   const startSoloLevel = (levelId: number): void => {
     sound.unlock();
     removePlayer(state, GUEST_PLAYER_ID);
-    startGame(state, levelId, progress.upgrades);
+    startGame(state, levelId, progress.upgrades, progress.customization);
     input.setVisible(true);
   };
 
@@ -80,9 +136,15 @@ function bootstrap(): void {
     const lobby = room.getState();
     if (lobby.role !== 'host') return;
     addPlayer(state, GUEST_PLAYER_ID, lobby.guestName ?? 'Şef 2', 1);
-    startGame(state, levelId, progress.upgrades);
+    startGame(state, levelId, progress.upgrades, progress.customization);
     room.startMatch(state);
     input.setVisible(true);
+  };
+
+  const clearDesignSelection = (errorMessage: string | null = null): void => {
+    selectedDesignTile = null;
+    scene.setDesignSelection(null);
+    hud.setDesignFeedback(null, errorMessage);
   };
 
   const hud = new GameHUD(hudRoot, overlayRoot, {
@@ -148,7 +210,125 @@ function bootstrap(): void {
     },
     onSelectCoopLevel: (levelId: number) => {
       room.setSelectedLevel(levelId);
+    },
+    onUpdateCustomization: (patch: Partial<RestaurantCustomization>) => {
+      sound.unlock();
+      progress = {
+        ...progress,
+        customization: {
+          ...progress.customization,
+          ...patch,
+          chefs: patch.chefs
+            ? [{ ...patch.chefs[0] }, { ...patch.chefs[1] }]
+            : progress.customization.chefs,
+          customLayouts: patch.customLayouts ?? progress.customization.customLayouts
+        }
+      };
+      saveProgress(progress);
+      applyCustomizationPreview(state, designLevelId, progress.customization);
+      sound.play('pickup');
+    },
+    onDesignLevelChange: (levelId: number) => {
+      designLevelId = levelId;
+      clearDesignSelection(null);
+      applyCustomizationPreview(state, designLevelId, progress.customization);
+      sound.play('pickup');
+    },
+    onResetLevelLayout: (levelId: number) => {
+      sound.unlock();
+      const nextLayouts = { ...progress.customization.customLayouts };
+      delete nextLayouts[levelId];
+      progress = {
+        ...progress,
+        customization: {
+          ...progress.customization,
+          customLayouts: nextLayouts
+        }
+      };
+      saveProgress(progress);
+      clearDesignSelection(null);
+      applyCustomizationPreview(state, levelId, progress.customization);
+      sound.play('wash_done');
+    },
+    onDesignModeChange: (active: boolean, _tab: 'layout' | 'decor' | 'chefs', levelId: number) => {
+      designLevelId = levelId;
+      clearDesignSelection(null);
+      if (active) {
+        addPlayer(state, GUEST_PLAYER_ID, 'Şef 2', 1);
+        applyCustomizationPreview(state, designLevelId, progress.customization);
+      } else {
+        if (room.getState().role === 'solo') {
+          removePlayer(state, GUEST_PLAYER_ID);
+        }
+        applyCustomizationPreview(state, state.levelId, progress.customization);
+      }
     }
+  });
+
+  // 3D Canvas Tap-to-Swap in Restaurant Layout Designer
+  canvas.addEventListener('pointerdown', (ev: PointerEvent) => {
+    if (!hud.isLayoutDesignerOpen()) return;
+    sound.unlock();
+
+    const hit = scene.pickTileAt(ev.clientX, ev.clientY);
+    if (!hit) {
+      clearDesignSelection(null);
+      return;
+    }
+
+    const level = getLevel(designLevelId);
+    const currentLayout = progress.customization.customLayouts[designLevelId] ?? level.layout;
+    const hitChar = currentLayout[hit.gz]?.[hit.gx];
+
+    if (hitChar === '1' || hitChar === '2') {
+      sound.play('serve_wrong');
+      clearDesignSelection('Şef başlangıç karosu taşınamaz!');
+      return;
+    }
+
+    if (!selectedDesignTile) {
+      selectedDesignTile = hit;
+      scene.setDesignSelection(hit);
+      const st = getStation(state, hit.gx, hit.gz);
+      hud.setDesignFeedback(getStationTurkishLabel(st), null);
+      sound.play('pickup');
+      return;
+    }
+
+    if (selectedDesignTile.gx === hit.gx && selectedDesignTile.gz === hit.gz) {
+      clearDesignSelection(null);
+      sound.play('drop');
+      return;
+    }
+
+    const nextLayout = swapLayoutTiles(
+      currentLayout,
+      selectedDesignTile.gx,
+      selectedDesignTile.gz,
+      hit.gx,
+      hit.gz
+    );
+    const check = validateCustomLayout(nextLayout, level);
+    if (!check.valid) {
+      sound.play('serve_wrong');
+      clearDesignSelection(check.reason ?? 'Bu yerleşim geçersiz!');
+      return;
+    }
+
+    progress = {
+      ...progress,
+      customization: {
+        ...progress.customization,
+        customLayouts: {
+          ...progress.customization.customLayouts,
+          [designLevelId]: nextLayout
+        }
+      }
+    };
+    saveProgress(progress);
+    applyCustomizationPreview(state, designLevelId, progress.customization);
+    clearDesignSelection(null);
+    sound.play('serve_ok');
   });
 
   const handleResize = (): void => {
@@ -182,15 +362,14 @@ function bootstrap(): void {
     const lobby = room.getState();
 
     if (lobby.role === 'guest') {
-      // Guest only streams local input to Host and renders synced state
       accumulator = 0;
       const polled: PlayerInput = input.pollInput();
       if (state.phase === 'playing') {
         room.sendGuestInput(polled);
       }
     } else {
-      // Solo or Host runs authoritative simulation
-      if (state.phase === 'playing') {
+      const soloPaused = lobby.role === 'solo' && hud.isRecipeBookOpen();
+      if (state.phase === 'playing' && !soloPaused) {
         const polled: PlayerInput = input.pollInput();
         const guestPolled: PlayerInput | null =
           lobby.role === 'host' ? room.consumeGuestInput() : null;

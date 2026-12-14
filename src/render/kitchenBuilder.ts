@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type {
+  ChefColorId,
   GameState,
   IngredientType,
   StationState,
@@ -14,7 +15,12 @@ import {
   updateSmokePuffs,
   type ItemVisual,
 } from './itemMesh';
-import type { RenderAssets, ThemePalette } from './materialPool';
+import {
+  CHEF_COLOR_HEX,
+  type CounterPalette,
+  type RenderAssets,
+  type ThemePalette,
+} from './materialPool';
 
 export const COUNTER_TOP_Y = 0.84;
 const MAX_STACK_PLATES = 8;
@@ -46,27 +52,31 @@ export interface KitchenBuildResult {
   stations: Map<string, StationVisual>;
 }
 
-function addModularCabinet(group: THREE.Group, assets: RenderAssets): void {
+function addModularCabinet(
+  group: THREE.Group,
+  assets: RenderAssets,
+  counterPalette: CounterPalette
+): void {
   // Base toe-kick plinth
   const kick = new THREE.Mesh(assets.unitBox, assets.plinthDark);
   kick.scale.set(0.9, 0.1, 0.9);
   kick.position.y = 0.05;
   group.add(kick);
 
-  // Main cream cabinet body
-  const body = new THREE.Mesh(assets.unitBox, assets.cabinetCream);
+  // Main modular cabinet body
+  const body = new THREE.Mesh(assets.unitBox, counterPalette.cabinet);
   body.scale.set(0.96, 0.66, 0.96);
   body.position.y = 0.42;
   group.add(body);
 
   // Subtle decorative front/back panel trim
-  const panel = new THREE.Mesh(assets.unitBox, assets.cabinetTrim);
+  const panel = new THREE.Mesh(assets.unitBox, counterPalette.trim);
   panel.scale.set(0.76, 0.44, 0.975);
   panel.position.y = 0.42;
   group.add(panel);
 
-  // Warm oak counter top (top surface at y = 0.84)
-  const top = new THREE.Mesh(assets.unitBox, assets.woodOak);
+  // Counter top slab (top surface at y = 0.84)
+  const top = new THREE.Mesh(assets.unitBox, counterPalette.top);
   top.scale.set(0.99, 0.1, 0.99);
   top.position.y = 0.79;
   group.add(top);
@@ -127,9 +137,10 @@ function buildCrateStation(
 
 function buildCuttingBoardStation(
   group: THREE.Group,
-  assets: RenderAssets
+  assets: RenderAssets,
+  counterPalette: CounterPalette
 ): { baseItemY: number; knifeGroup: THREE.Group } {
-  addModularCabinet(group, assets);
+  addModularCabinet(group, assets, counterPalette);
 
   // Wooden chopping board
   const board = new THREE.Mesh(assets.unitBox, assets.woodLight);
@@ -251,19 +262,20 @@ function buildStoveStation(
 
 function buildSinkStation(
   group: THREE.Group,
-  assets: RenderAssets
+  assets: RenderAssets,
+  counterPalette: CounterPalette
 ): {
   baseItemY: number;
   bubblesGroup: THREE.Group;
   bubbles: THREE.Mesh[];
 } {
-  // Cream cabinet base
+  // Modular cabinet base matching counter style
   const kick = new THREE.Mesh(assets.unitBox, assets.plinthDark);
   kick.scale.set(0.9, 0.1, 0.9);
   kick.position.y = 0.05;
   group.add(kick);
 
-  const body = new THREE.Mesh(assets.unitBox, assets.cabinetCream);
+  const body = new THREE.Mesh(assets.unitBox, counterPalette.cabinet);
   body.scale.set(0.96, 0.64, 0.96);
   body.position.y = 0.41;
   group.add(body);
@@ -351,9 +363,10 @@ function buildSinkStation(
 function buildPlateStation(
   dirty: boolean,
   group: THREE.Group,
-  assets: RenderAssets
+  assets: RenderAssets,
+  counterPalette: CounterPalette
 ): { baseItemY: number; plateStack: THREE.Group[] } {
-  addModularCabinet(group, assets);
+  addModularCabinet(group, assets, counterPalette);
 
   // Subtle counter mat so rack vs return is readable even when empty
   const mat = new THREE.Mesh(
@@ -384,9 +397,10 @@ function buildPlateStation(
 function buildServingWindowStation(
   group: THREE.Group,
   assets: RenderAssets,
-  palette: ThemePalette
+  palette: ThemePalette,
+  counterPalette: CounterPalette
 ): { baseItemY: number; bellGroup: THREE.Group } {
-  addModularCabinet(group, assets);
+  addModularCabinet(group, assets, counterPalette);
 
   // Brass serving pass trim along front/back edge
   const shelfTrim = new THREE.Mesh(assets.unitBox, assets.brassGold);
@@ -490,6 +504,7 @@ export function buildKitchen(
   const root = new THREE.Group();
   const { gridWidth, gridHeight } = state;
   const palette = assets.getThemePalette(state.theme);
+  const counterPalette = assets.getCounterPalette(state.counterStyle);
 
   // Checkered floor using 2 InstancedMeshes (2 draw calls total!)
   const totalTiles = gridWidth * gridHeight;
@@ -561,14 +576,14 @@ export function buildKitchen(
 
     switch (station.type) {
       case 'counter':
-        addModularCabinet(group, assets);
+        addModularCabinet(group, assets, counterPalette);
         visual.baseItemY = COUNTER_TOP_Y;
         break;
       case 'crate':
         visual.baseItemY = buildCrateStation(station, group, assets);
         break;
       case 'cutting_board': {
-        const res = buildCuttingBoardStation(group, assets);
+        const res = buildCuttingBoardStation(group, assets, counterPalette);
         visual.baseItemY = res.baseItemY;
         visual.knifeGroup = res.knifeGroup;
         break;
@@ -583,26 +598,31 @@ export function buildKitchen(
         break;
       }
       case 'sink': {
-        const res = buildSinkStation(group, assets);
+        const res = buildSinkStation(group, assets, counterPalette);
         visual.baseItemY = res.baseItemY;
         visual.bubblesGroup = res.bubblesGroup;
         visual.bubbles = res.bubbles;
         break;
       }
       case 'plate_rack': {
-        const res = buildPlateStation(false, group, assets);
+        const res = buildPlateStation(false, group, assets, counterPalette);
         visual.baseItemY = res.baseItemY;
         visual.plateStack = res.plateStack;
         break;
       }
       case 'plate_return': {
-        const res = buildPlateStation(true, group, assets);
+        const res = buildPlateStation(true, group, assets, counterPalette);
         visual.baseItemY = res.baseItemY;
         visual.plateStack = res.plateStack;
         break;
       }
       case 'serving_window': {
-        const res = buildServingWindowStation(group, assets, palette);
+        const res = buildServingWindowStation(
+          group,
+          assets,
+          palette,
+          counterPalette
+        );
         visual.baseItemY = res.baseItemY;
         visual.bellGroup = res.bellGroup;
         break;
@@ -740,17 +760,17 @@ export function updateStationVisual(
 
 export interface TargetHighlightVisual {
   group: THREE.Group;
-  colorIndex: 0 | 1;
+  chefColor: ChefColorId;
   frameMat: THREE.MeshBasicMaterial;
   tintMat: THREE.MeshBasicMaterial;
 }
 
 export function createTargetHighlight(
   assets: RenderAssets,
-  colorIndex: 0 | 1 = 0
+  chefColor: ChefColorId = 'coral'
 ): TargetHighlightVisual {
-  const frameColor = colorIndex === 0 ? 0xff8b6b : 0x2ec4b6;
-  const tintColor = colorIndex === 0 ? 0xffd166 : 0x2ec4b6;
+  const frameColor = CHEF_COLOR_HEX[chefColor] ?? 0xff8b6b;
+  const tintColor = chefColor === 'coral' ? 0xffd166 : frameColor;
 
   const frameMat = new THREE.MeshBasicMaterial({
     color: frameColor,
@@ -787,5 +807,52 @@ export function createTargetHighlight(
   group.add(tint);
 
   group.visible = false;
-  return { group, colorIndex, frameMat, tintMat };
+  return { group, chefColor, frameMat, tintMat };
+}
+
+export function createDesignSelectionHighlight(
+  assets: RenderAssets
+): THREE.Group {
+  const group = new THREE.Group();
+
+  const north = new THREE.Mesh(assets.highlightEdgeX, assets.designSelectFrame);
+  north.position.set(0, 0.03, -0.485);
+  north.scale.set(1.02, 1.5, 1.35);
+  group.add(north);
+
+  const south = new THREE.Mesh(assets.highlightEdgeX, assets.designSelectFrame);
+  south.position.set(0, 0.03, 0.485);
+  south.scale.set(1.02, 1.5, 1.35);
+  group.add(south);
+
+  const west = new THREE.Mesh(assets.highlightEdgeZ, assets.designSelectFrame);
+  west.position.set(-0.485, 0.03, 0);
+  west.scale.set(1.35, 1.5, 1.02);
+  group.add(west);
+
+  const east = new THREE.Mesh(assets.highlightEdgeZ, assets.designSelectFrame);
+  east.position.set(0.485, 0.03, 0);
+  east.scale.set(1.35, 1.5, 1.02);
+  group.add(east);
+
+  // Golden corner pegs for high contrast on both dark and light tiles
+  const corners: [number, number][] = [
+    [-0.48, -0.48],
+    [0.48, -0.48],
+    [-0.48, 0.48],
+    [0.48, 0.48],
+  ];
+  for (const [cx, cz] of corners) {
+    const peg = new THREE.Mesh(assets.unitBox, assets.crownGold);
+    peg.scale.set(0.11, 0.09, 0.11);
+    peg.position.set(cx, 0.055, cz);
+    group.add(peg);
+  }
+
+  const tint = new THREE.Mesh(assets.highlightFill, assets.designSelectTint);
+  tint.position.y = 0.02;
+  group.add(tint);
+
+  group.visible = false;
+  return group;
 }

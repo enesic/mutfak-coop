@@ -143,6 +143,25 @@ export interface RecipeDefinition {
 
 export type FloorTheme = 'bistro' | 'terracotta' | 'diner' | 'sage' | 'royal';
 
+export type CounterStyle = 'oak' | 'walnut' | 'marble' | 'mint';
+
+export type ChefColorId = 'coral' | 'teal' | 'lavender' | 'gold' | 'forest' | 'rose';
+
+export type ChefHatStyle = 'toque' | 'bandana' | 'crown';
+
+export interface ChefCustomization {
+  color: ChefColorId;
+  hat: ChefHatStyle;
+}
+
+export interface RestaurantCustomization {
+  restaurantName: string;
+  themeOverride: FloorTheme | 'level';
+  counterStyle: CounterStyle;
+  chefs: [ChefCustomization, ChefCustomization];
+  customLayouts: Record<number, string[]>;
+}
+
 export interface LevelDefinition {
   id: number;
   name: string;
@@ -170,6 +189,7 @@ export interface PlayerProgress {
   levelStars: Record<number, number>;
   upgrades: Record<UpgradeId, number>;
   soundEnabled: boolean;
+  customization: RestaurantCustomization;
 }
 
 export interface GameState {
@@ -177,7 +197,10 @@ export interface GameState {
   gridHeight: number;
   levelId: number;
   levelName: string;
+  restaurantName: string;
   theme: FloorTheme;
+  counterStyle: CounterStyle;
+  chefCustomizations: [ChefCustomization, ChefCustomization];
   allowedRecipes: RecipeId[];
   starThresholds: [number, number, number];
   earnedStars: number;

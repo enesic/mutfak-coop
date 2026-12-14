@@ -86,6 +86,14 @@ const COOP = `<g stroke="${O}" stroke-width="2.4"><circle cx="16" cy="18" r="7" 
 const COPY = `<g stroke="${O}" stroke-width="2.5"><rect x="16" y="12" width="22" height="28" rx="4" fill="#fffdf7"/><path d="M12 34h-2a4 4 0 0 1-4-4V10a4 4 0 0 1 4-4h16a4 4 0 0 1 4 4v2" fill="#e6dcc6"/><path d="M22 22h10M22 29h10" fill="none"/></g>`;
 const WIFI = `<g stroke="${O}" stroke-width="2.8" fill="none"><path d="M7 19c9-9 25-9 34 0"/><path d="M13 26c6-6 16-6 22 0"/><path d="M19 32c3-3 7-3 10 0"/><circle cx="24" cy="38" r="3" fill="#2ec4b6"/></g>`;
 const LEAVE = `<g stroke="${O}" stroke-width="2.5"><path d="M24 8H11a3 3 0 0 0-3 3v26a3 3 0 0 0 3 3h13" fill="none" stroke-width="3.5"/><path d="M20 24h20M33 16l8 8-8 8" fill="none" stroke="#e0432f" stroke-width="3.5"/></g>`;
+const BOOK = `<g stroke="${O}" stroke-width="2.5"><path d="M6 10c6-2 13-1 18 3 5-4 12-5 18-3v28c-6-2-13-1-18 3-5-4-12-5-18-3z" fill="#fffdf7"/><path d="M24 13v28" fill="none"/><path d="M10 18h9M10 24h9M10 30h7M29 18h9M29 24h9M29 30h7" fill="none" stroke="#c88a4b" stroke-width="2.2"/></g>`;
+const PAINT = `<g stroke="${O}" stroke-width="2.5"><path d="M24 6C13 6 5 14 5 24s8 18 19 18c4 0 6-2 6-5 0-2-1-3-1-5 0-2 2-4 5-4h3c4 0 6-3 6-7C43 12 35 6 24 6z" fill="#f6d59a"/><circle cx="15" cy="19" r="3" fill="#ff6b5b"/><circle cx="23" cy="13" r="3" fill="#ffd23f"/><circle cx="32" cy="16" r="3" fill="#2ec4b6"/><circle cx="15" cy="29" r="3" fill="#9b72cf"/></g>`;
+const SWAP = `<g stroke="${O}" stroke-width="2.5"><path d="M10 17h24l-6-6M38 31H14l6 6" fill="none" stroke="#2ec4b6" stroke-width="4.5"/><path d="M34 17l-6-6M14 31l6 6" fill="none" stroke="${O}" stroke-width="2"/></g>`;
+const RESET = `<g stroke="${O}" stroke-width="2.5" fill="none"><path d="M12 24a12 12 0 1 1 3.5 8.5" stroke="#ff8a1f" stroke-width="4.5"/><path d="M11 12l1 11 10-4z" fill="#ff8a1f"/></g>`;
+const CHECK = `<g stroke="${O}" stroke-width="2.5" fill="none"><path d="M10 25l10 10 18-20" stroke="#ffffff" stroke-width="6"/><path d="M10 25l10 10 18-20" stroke="#4cc84a" stroke-width="3.2"/></g>`;
+const HAT_TOQUE = `<g stroke="${O}" stroke-width="2.5"><path d="M12 29c-6-2-7-12 0-14 1-7 11-9 14-3 5-3 12 1 10 7 5 3 3 10-3 10z" fill="#ffffff"/><rect x="12" y="29" width="24" height="11" rx="2" fill="#f4f4f4"/><rect x="12" y="35" width="24" height="5" rx="1" fill="#ff6b5b"/></g>`;
+const HAT_BANDANA = `<g stroke="${O}" stroke-width="2.5"><path d="M8 28c0-10 7-16 16-16s16 6 16 16H8z" fill="#2ec4b6"/><rect x="7" y="24" width="34" height="8" rx="4" fill="#ff6b5b"/><path d="M37 28l7 5-3 5-6-6zM35 30l4 9-5 1-2-8z" fill="#ff6b5b"/></g>`;
+const HAT_CROWN = `<g stroke="${O}" stroke-width="2.5"><path d="M7 36L5 14l11 9 8-13 8 13 11-9-2 22z" fill="#ffd166"/><rect x="7" y="34" width="34" height="6" rx="2" fill="#e9b44c"/><circle cx="24" cy="27" r="2.8" fill="#e0432f"/><circle cx="14" cy="29" r="2.2" fill="#2ec4b6"/><circle cx="34" cy="29" r="2.2" fill="#2ec4b6"/></g>`;
 
 const UPG_STOVE = `<g stroke="${O}" stroke-width="2.5"><path d="M24 4c2 7 12 10 12 22a12 12 0 0 1-24 0c0-5 2-8 5-10 0 3 2 5 4 5 0-7 0-12 3-17z" fill="#ff8a1f"/><path d="M24 22c1 3 5 5 5 9a5 5 0 0 1-10 0c0-3 3-5 5-9z" fill="#ffd23f"/><path d="M36 40V30M32 34l4-5 4 5" fill="none" stroke="#2f9a2c" stroke-width="3.5"/></g>`;
 const UPG_KNIFE = `<g stroke="${O}" stroke-width="2.5"><path d="M6 40L32 10c3 5 3 12-1 18L14 42z" fill="#dfe6ee"/><path d="M38 4l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#ffd23f"/></g>`;
@@ -162,6 +170,14 @@ export const ICONS = {
   copy: svg(COPY),
   wifi: svg(WIFI),
   leave: svg(LEAVE),
+  book: svg(BOOK),
+  paint: svg(PAINT),
+  swap: svg(SWAP),
+  reset: svg(RESET),
+  check: svg(CHECK),
+  hatToque: svg(HAT_TOQUE),
+  hatBandana: svg(HAT_BANDANA),
+  hatCrown: svg(HAT_CROWN),
 } as const;
 
 export function getActionIcon(ctx: ActionContext): string {

@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import type { PlayerState } from '../types/game';
+import type {
+  ChefColorId,
+  ChefCustomization,
+  ChefHatStyle,
+  PlayerState,
+} from '../types/game';
 import {
   createItemVisual,
   getItemVisualKey,
@@ -20,6 +25,13 @@ export class ChefVisual {
   private readonly carryAnchor: THREE.Group;
   private readonly assets: RenderAssets;
 
+  private readonly coloredMeshes: THREE.Mesh[] = [];
+  private readonly toqueGroup: THREE.Group;
+  private readonly bandanaGroup: THREE.Group;
+  private readonly crownGroup: THREE.Group;
+
+  private currentColor: ChefColorId;
+  private currentHat: ChefHatStyle;
   private carriedKey = 'none';
   private carriedVisual: ItemVisual | null = null;
   private currentRotY = 0;
@@ -27,9 +39,17 @@ export class ChefVisual {
   private walkPhase = 0;
   private workPhase = 0;
 
-  constructor(colorIndex: 0 | 1, assets: RenderAssets) {
+  constructor(
+    colorIndex: 0 | 1,
+    assets: RenderAssets,
+    initialCustomization?: ChefCustomization
+  ) {
     this.colorIndex = colorIndex;
     this.assets = assets;
+    this.currentColor =
+      initialCustomization?.color ?? (colorIndex === 0 ? 'coral' : 'teal');
+    this.currentHat = initialCustomization?.hat ?? 'toque';
+
     this.root = new THREE.Group();
 
     // Soft translucent blob shadow flat on the floor
@@ -43,7 +63,7 @@ export class ChefVisual {
     this.bodyRig = new THREE.Group();
     this.facingGroup.add(this.bodyRig);
 
-    const outfitMat = colorIndex === 0 ? assets.chefCoral : assets.chefTeal;
+    const outfitMat = assets.getChefColorMaterial(this.currentColor);
 
     // Feet / Shoes
     this.leftFoot = new THREE.Mesh(assets.unitBox, assets.chefShoe);
@@ -61,8 +81,9 @@ export class ChefVisual {
     torso.scale.set(0.44, 0.44, 0.32);
     torso.position.y = 0.34;
     this.bodyRig.add(torso);
+    this.coloredMeshes.push(torso);
 
-    // White Apron (front skirt + chest bib + waist strap)
+    // White Apron (front skirt + waist strap)
     const apronFront = new THREE.Mesh(assets.unitBox, assets.chefApron);
     apronFront.scale.set(0.36, 0.38, 0.035);
     apronFront.position.set(0, 0.32, 0.165);
@@ -96,34 +117,14 @@ export class ChefVisual {
     rightEye.position.set(0.082, 0.775, 0.178);
     this.bodyRig.add(rightEye);
 
-    // Puffy White Chef Hat (Toque) with colored ribbon band for crisp P1/P2 top-down identity
-    const hatRibbon = new THREE.Mesh(assets.unitCylinder16, outfitMat);
-    hatRibbon.scale.set(0.395, 0.055, 0.395);
-    hatRibbon.position.y = 0.945;
-    this.bodyRig.add(hatRibbon);
-
-    const hatBand = new THREE.Mesh(assets.unitCylinder16, assets.chefHat);
-    hatBand.scale.set(0.38, 0.12, 0.38);
-    hatBand.position.y = 1.01;
-    this.bodyRig.add(hatBand);
-
-    const hatCenter = new THREE.Mesh(assets.unitSphere, assets.chefHat);
-    hatCenter.scale.set(0.34, 0.24, 0.34);
-    hatCenter.position.set(0, 1.13, 0);
-    this.bodyRig.add(hatCenter);
-
-    const puffPositions: [number, number, number][] = [
-      [-0.1, 1.1, 0.06],
-      [0.1, 1.1, 0.06],
-      [-0.08, 1.1, -0.08],
-      [0.08, 1.1, -0.08],
-    ];
-    for (const [px, py, pz] of puffPositions) {
-      const puff = new THREE.Mesh(assets.unitSphere, assets.chefHat);
-      puff.scale.set(0.22, 0.2, 0.22);
-      puff.position.set(px, py, pz);
-      this.bodyRig.add(puff);
-    }
+    // 3 Low-Poly Hat Styles (pre-built, toggled in-place via .visible)
+    this.toqueGroup = this.buildToqueHat(outfitMat);
+    this.bandanaGroup = this.buildBandanaHat(outfitMat);
+    this.crownGroup = this.buildCrownHat();
+    this.bodyRig.add(this.toqueGroup);
+    this.bodyRig.add(this.bandanaGroup);
+    this.bodyRig.add(this.crownGroup);
+    this.updateHatVisibility();
 
     // Left & Right Arms (pivoting at shoulders)
     this.leftArmPivot = this.createArm(-0.27, outfitMat);
@@ -137,6 +138,148 @@ export class ChefVisual {
     this.bodyRig.add(this.carryAnchor);
   }
 
+  private buildToqueHat(outfitMat: THREE.MeshLambertMaterial): THREE.Group {
+    const g = new THREE.Group();
+
+    const hatRibbon = new THREE.Mesh(this.assets.unitCylinder16, outfitMat);
+    hatRibbon.scale.set(0.395, 0.055, 0.395);
+    hatRibbon.position.y = 0.945;
+    g.add(hatRibbon);
+    this.coloredMeshes.push(hatRibbon);
+
+    const hatBand = new THREE.Mesh(
+      this.assets.unitCylinder16,
+      this.assets.chefHat
+    );
+    hatBand.scale.set(0.38, 0.12, 0.38);
+    hatBand.position.y = 1.01;
+    g.add(hatBand);
+
+    const hatCenter = new THREE.Mesh(this.assets.unitSphere, this.assets.chefHat);
+    hatCenter.scale.set(0.34, 0.24, 0.34);
+    hatCenter.position.set(0, 1.13, 0);
+    g.add(hatCenter);
+
+    const puffPositions: [number, number, number][] = [
+      [-0.1, 1.1, 0.06],
+      [0.1, 1.1, 0.06],
+      [-0.08, 1.1, -0.08],
+      [0.08, 1.1, -0.08],
+    ];
+    for (const [px, py, pz] of puffPositions) {
+      const puff = new THREE.Mesh(this.assets.unitSphere, this.assets.chefHat);
+      puff.scale.set(0.22, 0.2, 0.22);
+      puff.position.set(px, py, pz);
+      g.add(puff);
+    }
+
+    return g;
+  }
+
+  private buildBandanaHat(outfitMat: THREE.MeshLambertMaterial): THREE.Group {
+    const g = new THREE.Group();
+
+    // Snug colored bandana wrap hugging the crown of the head
+    const cap = new THREE.Mesh(this.assets.unitBox, outfitMat);
+    cap.scale.set(0.4, 0.13, 0.39);
+    cap.position.set(0, 0.9, 0);
+    g.add(cap);
+    this.coloredMeshes.push(cap);
+
+    // Subtle cream brow stripe along the front edge
+    const browTrim = new THREE.Mesh(
+      this.assets.unitBox,
+      this.assets.bandanaTrim
+    );
+    browTrim.scale.set(0.41, 0.032, 0.4);
+    browTrim.position.set(0, 0.855, 0);
+    g.add(browTrim);
+
+    // Bandana knot at the back (-Z)
+    const knot = new THREE.Mesh(this.assets.unitSphere, outfitMat);
+    knot.scale.set(0.11, 0.1, 0.1);
+    knot.position.set(0, 0.87, -0.21);
+    g.add(knot);
+    this.coloredMeshes.push(knot);
+
+    // Two playful angled tie tails behind the knot
+    const leftTail = new THREE.Mesh(this.assets.unitBox, outfitMat);
+    leftTail.scale.set(0.065, 0.17, 0.035);
+    leftTail.position.set(-0.06, 0.8, -0.25);
+    leftTail.rotation.set(0.32, 0.15, -0.38);
+    g.add(leftTail);
+    this.coloredMeshes.push(leftTail);
+
+    const rightTail = new THREE.Mesh(this.assets.unitBox, outfitMat);
+    rightTail.scale.set(0.065, 0.17, 0.035);
+    rightTail.position.set(0.06, 0.8, -0.25);
+    rightTail.rotation.set(0.32, -0.15, 0.38);
+    g.add(rightTail);
+    this.coloredMeshes.push(rightTail);
+
+    return g;
+  }
+
+  private buildCrownHat(): THREE.Group {
+    const g = new THREE.Group();
+
+    // Golden crown base ring
+    const ring = new THREE.Mesh(
+      this.assets.unitCylinder16,
+      this.assets.crownGold
+    );
+    ring.scale.set(0.35, 0.1, 0.35);
+    ring.position.y = 0.965;
+    g.add(ring);
+
+    // 4 pointed golden peaks + red ruby gems (N, S, E, W)
+    const peaks: [number, number, number][] = [
+      [0, 0.155, 0],
+      [0, -0.155, Math.PI],
+      [0.155, 0, Math.PI * 0.5],
+      [-0.155, 0, -Math.PI * 0.5],
+    ];
+    for (const [px, pz, ry] of peaks) {
+      const peakHolder = new THREE.Group();
+      peakHolder.position.set(px, 1.02, pz);
+      peakHolder.rotation.y = ry;
+
+      const spike = new THREE.Mesh(this.assets.unitBox, this.assets.crownGold);
+      spike.scale.set(0.115, 0.115, 0.048);
+      spike.rotation.z = Math.PI * 0.25;
+      peakHolder.add(spike);
+
+      const gem = new THREE.Mesh(this.assets.unitBox, this.assets.crownGemRed);
+      gem.scale.set(0.048, 0.048, 0.03);
+      gem.position.set(0, -0.055, 0.028);
+      peakHolder.add(gem);
+
+      g.add(peakHolder);
+    }
+
+    return g;
+  }
+
+  private updateHatVisibility(): void {
+    this.toqueGroup.visible = this.currentHat === 'toque';
+    this.bandanaGroup.visible = this.currentHat === 'bandana';
+    this.crownGroup.visible = this.currentHat === 'crown';
+  }
+
+  public applyCustomization(custom: ChefCustomization): void {
+    if (custom.color !== this.currentColor) {
+      this.currentColor = custom.color;
+      const mat = this.assets.getChefColorMaterial(custom.color);
+      for (const mesh of this.coloredMeshes) {
+        mesh.material = mat;
+      }
+    }
+    if (custom.hat !== this.currentHat) {
+      this.currentHat = custom.hat;
+      this.updateHatVisibility();
+    }
+  }
+
   private createArm(
     shoulderX: number,
     sleeveMat: THREE.MeshLambertMaterial
@@ -148,6 +291,7 @@ export class ChefVisual {
     sleeve.scale.set(0.11, 0.22, 0.12);
     sleeve.position.y = -0.09;
     pivot.add(sleeve);
+    this.coloredMeshes.push(sleeve);
 
     const hand = new THREE.Mesh(this.assets.unitBox, this.assets.chefSkin);
     hand.scale.set(0.1, 0.1, 0.1);

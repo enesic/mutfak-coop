@@ -7,7 +7,7 @@ import type {
   PotItem,
   StationState,
 } from '../types/game';
-import { LEVELS, getLevel, validateLevel } from './levels';
+import { LEVELS, getLevel, swapLayoutTiles, validateCustomLayout, validateLevel } from './levels';
 import {
   RECIPES,
   addToPot,
@@ -28,6 +28,7 @@ import {
   PLATE_RETURN_DELAY,
   POT_COOK_TIME,
   WASH_TIME,
+  applyCustomizationPreview,
   computeEarnedStars,
   createInitialState,
   drainSfxQueue,
@@ -37,9 +38,11 @@ import {
 import {
   UPGRADES,
   buyUpgrade,
+  createDefaultCustomization,
   createDefaultProgress,
   getUpgradeMultipliers,
   loadProgress,
+  normalizeProgress,
   recordShiftResult,
   saveProgress,
 } from './upgrades';
@@ -577,5 +580,172 @@ describe('cheeseburger & salad & wash & upgrades', () => {
       stepSimulation(b, DT, input);
     }
     expect(a).toEqual(b);
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('custom layouts, customization & preview (Phase 3.5)', () => {
+  it('swapLayoutTiles swaps non-spawn tiles and protects spawns & bounds', () => {
+    const lvl1 = getLevel(1);
+    const orig = [...lvl1.layout];
+
+    // Valid swap: lettuce (1,0) <-> tomato (2,0)
+    const swapped = swapLayoutTiles(orig, 1, 0, 2, 0);
+    expect(swapped[0][1]).toBe('T');
+    expect(swapped[0][2]).toBe('L');
+    // Original array is untouched
+    expect(orig[0][1]).toBe('L');
+
+    // Spawn tile '1' at (4,4) and '2' at (5,4) must remain locked
+    expect(swapLayoutTiles(orig, 4, 4, 1, 0)).toEqual(orig);
+    expect(swapLayoutTiles(orig, 1, 0, 5, 4)).toEqual(orig);
+    // Out-of-bounds or identical coords return unchanged clone
+    expect(swapLayoutTiles(orig, -1, 0, 1, 0)).toEqual(orig);
+    expect(swapLayoutTiles(orig, 1, 0, 10, 0)).toEqual(orig);
+    expect(swapLayoutTiles(orig, 1, 0, 1, 0)).toEqual(orig);
+  });
+
+  it('validateCustomLayout accepts valid swaps and rejects unreachable stations or split chefs', () => {
+    const lvl1 = getLevel(1);
+    for (const lvl of LEVELS) {
+      expect(validateCustomLayout(lvl.layout, lvl)).toEqual({ valid: true });
+    }
+
+    // Valid swap: move lettuce crate (1,0) to counter (3,0)
+    const validSwap = swapLayoutTiles(lvl1.layout, 1, 0, 3, 0);
+    expect(validateCustomLayout(validSwap, lvl1)).toEqual({ valid: true });
+
+    // Invalid: move stove S (9,1) into unreachable top-left corner (0,0)
+    const cornerStove = swapLayoutTiles(lvl1.layout, 9, 1, 0, 0);
+    const cornerResult = validateCustomLayout(cornerStove, lvl1);
+    expect(cornerResult.valid).toBe(false);
+    expect(cornerResult.reason).toBeTruthy();
+
+    // Invalid: wall off kitchen vertically so P1 (x=4) and P2 (x=5) cannot reach each other
+    const splitKitchen = [
+      '#LT#O#MB##',
+      'K...#....S',
+      'K...#....S',
+      '#...##...#',
+      'X...1#2..#',
+      '#....#...#',
+      '##WD#R####',
+    ];
+    // wait: keep P1 at x=4, put wall between x=4 and x=5 -> test with x=4 wall splitting P1(3,4) and P2(5,4)
+    const blockedSpawns = [
+      '#LT#O#MB##',
+      'K...#....S',
+      'K...#....S',
+      '#...#....#',
+      'X..1#2...#',
+      '#...#....#',
+      '##WD#R####',
+    ];
+    expect(validateCustomLayout(splitKitchen, lvl1).valid).toBe(false);
+    const splitRes = validateCustomLayout(blockedSpawns, lvl1);
+    expect(splitRes.valid).toBe(false);
+    expect(splitRes.reason).toBeTruthy();
+
+    // Invalid: border floor tile
+    const openWall = swapLayoutTiles(lvl1.layout, 1, 1, 0, 0);
+    expect(validateCustomLayout(openWall, lvl1).valid).toBe(false);
+
+    // Invalid: missing required crate (remove M meat crate)
+    const missingCrate = lvl1.layout.map((r) => r.replace('M', '#'));
+    expect(validateCustomLayout(missingCrate, lvl1).valid).toBe(false);
+  });
+
+  it('normalizeProgress stays backwards-compatible with legacy saves and sanitizes customization', () => {
+    const legacySave = {
+      coins: 250,
+      unlockedLevel: 3,
+      levelStars: { 1: 3, 2: 2 },
+      upgrades: { fast_stove: 2 },
+      soundEnabled: false,
+    };
+    const migrated = normalizeProgress(legacySave);
+    expect(migrated.coins).toBe(250);
+    expect(migrated.unlockedLevel).toBe(3);
+    expect(migrated.soundEnabled).toBe(false);
+    expect(migrated.customization).toEqual(createDefaultCustomization());
+
+    const lvl1 = getLevel(1);
+    const validCustom = swapLayoutTiles(lvl1.layout, 1, 0, 2, 0);
+    const invalidCustom = swapLayoutTiles(lvl1.layout, 9, 1, 0, 0);
+
+    const parsed = normalizeProgress({
+      ...legacySave,
+      customization: {
+        restaurantName: '  Altın Kaşık Lokantası Çok Uzun İsim  ',
+        themeOverride: 'royal',
+        counterStyle: 'marble',
+        chefs: [
+          { color: 'lavender', hat: 'crown' },
+          { color: 'invalid_color', hat: 'bandana' },
+        ],
+        customLayouts: {
+          1: validCustom,
+          2: invalidCustom,
+        },
+      },
+    });
+    expect(parsed.customization.restaurantName).toBe('Altın Kaşık Lokantası');
+    expect(parsed.customization.restaurantName.length).toBeLessThanOrEqual(22);
+    expect(parsed.customization.themeOverride).toBe('royal');
+    expect(parsed.customization.counterStyle).toBe('marble');
+    expect(parsed.customization.chefs).toEqual([
+      { color: 'lavender', hat: 'crown' },
+      { color: 'teal', hat: 'bandana' },
+    ]);
+    expect(parsed.customization.customLayouts[1]).toEqual(validCustom);
+    expect(parsed.customization.customLayouts[2]).toBeUndefined();
+  });
+
+  it('applyCustomizationPreview and createInitialState apply theme, counterStyle, chefs, and custom layout', () => {
+    const lvl1 = getLevel(1);
+    const swapped = swapLayoutTiles(lvl1.layout, 1, 0, 2, 0); // T at (1,0), L at (2,0)
+    const custom = {
+      ...createDefaultCustomization(),
+      restaurantName: 'Lezzet Köşesi',
+      themeOverride: 'sage' as const,
+      counterStyle: 'mint' as const,
+      chefs: [
+        { color: 'gold' as const, hat: 'crown' as const },
+        { color: 'rose' as const, hat: 'bandana' as const },
+      ] as [{ color: 'gold'; hat: 'crown' }, { color: 'rose'; hat: 'bandana' }],
+      customLayouts: { 1: swapped },
+    };
+
+    const s = createInitialState(1);
+    expect(s.phase).toBe('menu');
+    expect(s.theme).toBe('bistro');
+    expect(s.counterStyle).toBe('oak');
+    expect(s.restaurantName).toBe('Bizim Mutfak');
+
+    applyCustomizationPreview(s, 1, custom);
+    expect(s.phase).toBe('menu');
+    expect(s.restaurantName).toBe('Lezzet Köşesi');
+    expect(s.theme).toBe('sage');
+    expect(s.counterStyle).toBe('mint');
+    expect(s.chefCustomizations).toEqual([
+      { color: 'gold', hat: 'crown' },
+      { color: 'rose', hat: 'bandana' },
+    ]);
+    const st10 = s.stations.find((t) => t.gx === 1 && t.gz === 0)!;
+    const st20 = s.stations.find((t) => t.gx === 2 && t.gz === 0)!;
+    expect(st10.crateIngredient).toBe('tomato');
+    expect(st20.crateIngredient).toBe('lettuce');
+
+    // themeOverride: 'level' reverts to level's native theme
+    applyCustomizationPreview(s, 2, { ...custom, themeOverride: 'level' });
+    expect(s.levelId).toBe(2);
+    expect(s.theme).toBe('terracotta');
+
+    // startGame with customization preserves all settings and enters playing
+    startGame(s, 1, undefined, custom);
+    expect(s.phase).toBe('playing');
+    expect(s.theme).toBe('sage');
+    expect(s.counterStyle).toBe('mint');
+    expect(s.stations.find((t) => t.gx === 1 && t.gz === 0)!.crateIngredient).toBe('tomato');
   });
 });

@@ -1,10 +1,15 @@
 import type {
+  ChefColorId,
+  ChefHatStyle,
   CoopLobbyState,
   CoopRole,
+  CounterStyle,
+  FloorTheme,
   GameState,
   LevelDefinition,
   PlayerProgress,
   RecipeId,
+  RestaurantCustomization,
   UpgradeDefinition,
   UpgradeId,
 } from '../types/game';
@@ -85,7 +90,13 @@ export interface MenuOptions {
   onPlay: (id: number) => void;
   onShop: () => void;
   onCoop: () => void;
+  onRecipes: () => void;
+  onDesign: () => void;
   onToggleSound: () => void;
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
 export function buildMenuScreen(o: MenuOptions): HTMLElement {
@@ -105,15 +116,18 @@ export function buildMenuScreen(o: MenuOptions): HTMLElement {
     })
     .join('');
   const sel = o.levels.find((l) => l.id === o.selected);
+  const titleText = escapeHtml(o.progress.customization?.restaurantName?.trim() || 'Mutfak Co-op');
   const root = make(
     'menu-card screen wide',
     `<div class="scr-top">
-        <div class="menu-title"><i class="ico chef">${ICONS.chef}</i><h1>Mutfak Co-op</h1></div>
+        <div class="menu-title"><i class="ico chef">${ICONS.chef}</i><h1>${titleText}</h1></div>
         <div class="scr-tools">
           <div class="pill"><i class="ico">${ICONS.coin}</i><span>${Math.round(o.progress.coins)}</span></div>
           <button type="button" class="icon-btn" data-act="sound" aria-label="Ses"><i class="ico">${o.progress.soundEnabled ? ICONS.soundOn : ICONS.soundOff}</i></button>
+          <button type="button" class="small-btn" data-act="recipes"><i class="ico sm">${ICONS.book}</i><span>Tarifler</span></button>
+          <button type="button" class="small-btn design-btn" data-act="design"><i class="ico sm">${ICONS.paint}</i><span>Tasarla</span></button>
           <button type="button" class="small-btn" data-act="shop"><i class="ico sm">${ICONS.shop}</i><span>Yükseltmeler</span></button>
-          <button type="button" class="small-btn coop-btn" data-act="coop"><i class="ico sm">${ICONS.coop}</i><span>2 Kişilik Co-op</span></button>
+          <button type="button" class="small-btn coop-btn" data-act="coop"><i class="ico sm">${ICONS.coop}</i><span>Co-op</span></button>
         </div>
       </div>
       <div class="lvl-row">${cards}</div>
@@ -121,6 +135,8 @@ export function buildMenuScreen(o: MenuOptions): HTMLElement {
   );
   on(root, '.lvl-card', (e) => o.onSelect(Number(e.dataset.id)));
   on(root, '[data-act="play"]', () => o.onPlay(o.selected));
+  on(root, '[data-act="recipes"]', () => o.onRecipes());
+  on(root, '[data-act="design"]', () => o.onDesign());
   on(root, '[data-act="shop"]', () => o.onShop());
   on(root, '[data-act="coop"]', () => o.onCoop());
   on(root, '[data-act="sound"]', () => o.onToggleSound());
@@ -355,5 +371,250 @@ export function buildSummaryScreen(o: SummaryOptions): HTMLElement {
   on(root, '[data-act="restart"]', () => o.onRestart());
   on(root, '[data-act="next"]', () => o.onNext());
   on(root, '[data-act="leave"]', () => o.onLeaveRoom());
+  return root;
+}
+
+export interface RecipeBookOptions {
+  inGame: boolean;
+  onClose: () => void;
+}
+
+interface RecipeGuide {
+  id: RecipeId;
+  reward: number;
+  flow: { icon: string; label: string }[];
+}
+
+const RECIPE_GUIDES: RecipeGuide[] = [
+  {
+    id: 'salad',
+    reward: 40,
+    flow: [
+      { icon: ing('lettuce', 'raw'), label: 'Marul' },
+      { icon: ing('tomato', 'raw'), label: 'Domates' },
+      { icon: ICONS.knife, label: 'Doğra' },
+      { icon: ICONS.plate, label: 'Tabakla' },
+      { icon: ICONS.bell, label: 'Servis' },
+    ],
+  },
+  {
+    id: 'burger',
+    reward: 65,
+    flow: [
+      { icon: ing('meat', 'raw'), label: 'Köfte' },
+      { icon: ICONS.flame, label: 'Pişir' },
+      { icon: ing('lettuce', 'chopped'), label: 'Doğra' },
+      { icon: ing('bun', 'raw'), label: 'Ekmek' },
+      { icon: ICONS.bell, label: 'Servis' },
+    ],
+  },
+  {
+    id: 'soup',
+    reward: 60,
+    flow: [
+      { icon: ing('tomato', 'chopped'), label: '3× Doğra' },
+      { icon: ICONS.pot, label: 'Tencere' },
+      { icon: ICONS.flame, label: 'Pişir' },
+      { icon: ICONS.plate, label: 'Kasele' },
+      { icon: ICONS.bell, label: 'Servis' },
+    ],
+  },
+  {
+    id: 'cheeseburger',
+    reward: 85,
+    flow: [
+      { icon: ing('meat', 'cooked'), label: 'Köfte Pişir' },
+      { icon: ing('cheese', 'chopped'), label: 'Peynir' },
+      { icon: ing('tomato', 'chopped'), label: 'Domates' },
+      { icon: ing('bun', 'raw'), label: 'Ekmek' },
+      { icon: ICONS.bell, label: 'Servis' },
+    ],
+  },
+];
+
+export function buildRecipeBookScreen(o: RecipeBookOptions): HTMLElement {
+  const cards = RECIPE_GUIDES.map((g) => {
+    const steps = g.flow
+      .map(
+        (st, idx) =>
+          `${idx > 0 ? '<span class="rbook-arr">&rarr;</span>' : ''}<div class="rbook-step"><span class="rbook-ico">${st.icon}</span><span class="rbook-lbl">${st.label}</span></div>`,
+      )
+      .join('');
+    return `<div class="rbook-card">
+      <div class="rbook-head">
+        <span class="rbook-dish">${getRecipeIcon(g.id)}</span>
+        <span class="rbook-name">${RECIPE_VIEWS[g.id].name}</span>
+        <span class="rbook-coin"><i class="ico sm">${ICONS.coin}</i>+${g.reward}</span>
+      </div>
+      <div class="rbook-flow">${steps}</div>
+    </div>`;
+  }).join('');
+
+  const root = make(
+    'menu-card screen wide rbook-screen',
+    `<div class="scr-top">
+      <div class="menu-title"><i class="ico chef">${ICONS.book}</i><h1>Tarif Kitabı</h1></div>
+      <button type="button" class="big-btn rbook-close" data-act="close"><i class="ico">${o.inGame ? ICONS.play : ICONS.check}</i><span>${o.inGame ? 'Devam Et' : 'Kapat'}</span></button>
+    </div>
+    <div class="rbook-grid">${cards}</div>
+    <div class="rbook-tips">
+      <div class="tip-pill"><i class="ico sm">${ICONS.warning}</i><span>Ocakta yanma uyarısı &rarr; hemen al, yanarsa</span><i class="ico sm">${ICONS.trash}</i><span>Çöp</span></div>
+      <div class="tip-pill"><i class="ico sm">${ICONS.dirtyPlate}</i><span>Kirli tabak &rarr;</span><i class="ico sm">${ICONS.water}</i><span>Lavaboda yıka</span></div>
+    </div>`,
+  );
+  on(root, '[data-act="close"]', () => o.onClose());
+  return root;
+}
+
+export type DesignTab = 'layout' | 'decor' | 'chefs';
+
+export interface DesignerOptions {
+  tab: DesignTab;
+  levelId: number;
+  levels: LevelDefinition[];
+  progress: PlayerProgress;
+  selectedLabel: string | null;
+  errorMessage: string | null;
+  onTabChange: (tab: DesignTab) => void;
+  onLevelChange: (levelId: number) => void;
+  onUpdateCustomization: (patch: Partial<RestaurantCustomization>) => void;
+  onResetLayout: (levelId: number) => void;
+  onClose: () => void;
+}
+
+const THEME_CHOICES: { id: FloorTheme | 'level'; label: string; c1: string; c2: string }[] = [
+  { id: 'level', label: 'Seviye', c1: '#f4e8d1', c2: '#d6a76a' },
+  { id: 'bistro', label: 'Bistro', c1: '#f5ead6', c2: '#d9c4a1' },
+  { id: 'terracotta', label: 'Terakota', c1: '#f5e6d8', c2: '#cf7452' },
+  { id: 'diner', label: 'Diner', c1: '#f7ecec', c2: '#b83b3b' },
+  { id: 'sage', label: 'Adaçayı', c1: '#eef2e6', c2: '#7ea172' },
+  { id: 'royal', label: 'Kraliyet', c1: '#f3efe4', c2: '#394f78' },
+];
+
+const COUNTER_CHOICES: { id: CounterStyle; label: string; top: string; base: string }[] = [
+  { id: 'oak', label: 'Meşe', top: '#d6a76a', base: '#f3e7d0' },
+  { id: 'walnut', label: 'Ceviz', top: '#6d472d', base: '#d9c6a9' },
+  { id: 'marble', label: 'Mermer', top: '#f4f6f8', base: '#cfd6de' },
+  { id: 'mint', label: 'Nane', top: '#e7d3b0', base: '#8dd3be' },
+];
+
+const CHEF_COLORS: { id: ChefColorId; label: string; hex: string }[] = [
+  { id: 'coral', label: 'Mercan', hex: '#ff6b5b' },
+  { id: 'teal', label: 'Turkuaz', hex: '#2ec4b6' },
+  { id: 'lavender', label: 'Lavanta', hex: '#9b72cf' },
+  { id: 'gold', label: 'Altın', hex: '#e9b44c' },
+  { id: 'forest', label: 'Orman', hex: '#3fa34d' },
+  { id: 'rose', label: 'Gül', hex: '#e76f9a' },
+];
+
+const HAT_CHOICES: { id: ChefHatStyle; label: string; icon: string }[] = [
+  { id: 'toque', label: 'Şef Şapkası', icon: ICONS.hatToque },
+  { id: 'bandana', label: 'Bandana', icon: ICONS.hatBandana },
+  { id: 'crown', label: 'Kral Tacı', icon: ICONS.hatCrown },
+];
+
+export function buildDesignerScreen(o: DesignerOptions): HTMLElement {
+  const cust = o.progress.customization;
+  const lvlBtns = o.levels
+    .map((l) => `<button type="button" class="des-lvl${l.id === o.levelId ? ' sel' : ''}" data-lvl="${l.id}">${l.id}</button>`)
+    .join('');
+
+  const topBar = `<div class="des-bar des-top">
+    <div class="des-tabs">
+      <button type="button" class="des-tab${o.tab === 'layout' ? ' sel' : ''}" data-tab="layout"><i class="ico sm">${ICONS.swap}</i><span>Yerleşim</span></button>
+      <button type="button" class="des-tab${o.tab === 'decor' ? ' sel' : ''}" data-tab="decor"><i class="ico sm">${ICONS.paint}</i><span>Dekor</span></button>
+      <button type="button" class="des-tab${o.tab === 'chefs' ? ' sel' : ''}" data-tab="chefs"><i class="ico sm">${ICONS.chef}</i><span>Şefler</span></button>
+    </div>
+    <div class="des-lvls"><span class="des-lvls-lbl">Sv.</span>${lvlBtns}</div>
+    <button type="button" class="small-btn save-btn" data-act="close"><i class="ico sm">${ICONS.check}</i><span>Kaydet &amp; Çık</span></button>
+  </div>`;
+
+  let bodyHtml = '';
+  if (o.tab === 'layout') {
+    const hint = o.selectedLabel
+      ? `Seçili: <b>${escapeHtml(o.selectedLabel)}</b> &middot; 2. karoya dokun`
+      : 'Yer değiştirmek için 3D mutfakta 2 karoya dokun';
+    const err = o.errorMessage ? `<span class="des-err">${escapeHtml(o.errorMessage)}</span>` : '';
+    bodyHtml = `<div class="des-bar des-bottom">
+      <div class="des-hint"><i class="ico sm">${ICONS.swap}</i><span class="des-hint-txt">${hint}</span>${err}</div>
+      <button type="button" class="small-btn reset-btn" data-act="reset"><i class="ico sm">${ICONS.reset}</i><span>Varsayılana Sıfırla</span></button>
+    </div>`;
+  } else if (o.tab === 'decor') {
+    const themes = THEME_CHOICES.map(
+      (t) =>
+        `<button type="button" class="swatch-btn${cust.themeOverride === t.id ? ' sel' : ''}" data-theme="${t.id}"><span class="swatch-dual" style="background:linear-gradient(135deg,${t.c1} 50%,${t.c2} 50%)"></span><span>${t.label}</span></button>`,
+    ).join('');
+    const counters = COUNTER_CHOICES.map(
+      (c) =>
+        `<button type="button" class="swatch-btn${cust.counterStyle === c.id ? ' sel' : ''}" data-counter="${c.id}"><span class="swatch-dual" style="background:linear-gradient(180deg,${c.top} 45%,${c.base} 45%)"></span><span>${c.label}</span></button>`,
+    ).join('');
+    bodyHtml = `<div class="des-panel">
+      <div class="des-row">
+        <label class="des-lbl" for="rest-name-input">Restoran Adı</label>
+        <input id="rest-name-input" type="text" class="name-input" maxlength="22" value="${escapeHtml(cust.restaurantName)}" placeholder="Bizim Mutfak" autocomplete="off" />
+      </div>
+      <div class="des-row">
+        <span class="des-lbl">Zemin &amp; Tente Teması</span>
+        <div class="swatch-row">${themes}</div>
+      </div>
+      <div class="des-row">
+        <span class="des-lbl">Tezgâh Stili</span>
+        <div class="swatch-row">${counters}</div>
+      </div>
+    </div>`;
+  } else {
+    const chefCards = ([0, 1] as const)
+      .map((idx) => {
+        const c = cust.chefs[idx];
+        const colors = CHEF_COLORS.map(
+          (col) =>
+            `<button type="button" class="color-dot${c.color === col.id ? ' sel' : ''}" data-chef="${idx}" data-color="${col.id}" title="${col.label}" style="background:${col.hex}" aria-label="${col.label}"></button>`,
+        ).join('');
+        const hats = HAT_CHOICES.map(
+          (h) =>
+            `<button type="button" class="hat-btn${c.hat === h.id ? ' sel' : ''}" data-chef="${idx}" data-hat="${h.id}"><i class="ico">${h.icon}</i><span>${h.label}</span></button>`,
+        ).join('');
+        return `<div class="chef-des-card">
+          <div class="chef-des-title">Şef ${idx + 1}</div>
+          <div class="color-row">${colors}</div>
+          <div class="hat-row">${hats}</div>
+        </div>`;
+      })
+      .join('');
+    bodyHtml = `<div class="des-panel chefs-panel">${chefCards}</div>`;
+  }
+
+  const root = make(`designer-shell tab-${o.tab}`, `${topBar}${bodyHtml}`);
+
+  on(root, '[data-act="close"]', () => o.onClose());
+  on(root, '[data-act="reset"]', () => o.onResetLayout(o.levelId));
+  on(root, '.des-tab', (e) => o.onTabChange(e.dataset.tab as DesignTab));
+  on(root, '.des-lvl', (e) => o.onLevelChange(Number(e.dataset.lvl)));
+  on(root, '[data-theme]', (e) => o.onUpdateCustomization({ themeOverride: e.dataset.theme as FloorTheme | 'level' }));
+  on(root, '[data-counter]', (e) => o.onUpdateCustomization({ counterStyle: e.dataset.counter as CounterStyle }));
+
+  const nameInput = root.querySelector<HTMLInputElement>('.name-input');
+  if (nameInput) {
+    nameInput.addEventListener('input', () => {
+      o.onUpdateCustomization({ restaurantName: nameInput.value.slice(0, 22) });
+    });
+  }
+
+  on(root, '[data-color]', (e) => {
+    const idx = Number(e.dataset.chef) as 0 | 1;
+    const color = e.dataset.color as ChefColorId;
+    const next: [typeof cust.chefs[0], typeof cust.chefs[1]] = [{ ...cust.chefs[0] }, { ...cust.chefs[1] }];
+    next[idx].color = color;
+    o.onUpdateCustomization({ chefs: next });
+  });
+
+  on(root, '[data-hat]', (e) => {
+    const idx = Number(e.dataset.chef) as 0 | 1;
+    const hat = e.dataset.hat as ChefHatStyle;
+    const next: [typeof cust.chefs[0], typeof cust.chefs[1]] = [{ ...cust.chefs[0] }, { ...cust.chefs[1] }];
+    next[idx].hat = hat;
+    o.onUpdateCustomization({ chefs: next });
+  });
+
   return root;
 }

@@ -1,9 +1,15 @@
 import * as THREE from 'three';
-import type { FloorTheme, GameState } from '../types/game';
+import type {
+  ChefCustomization,
+  CounterStyle,
+  FloorTheme,
+  GameState,
+} from '../types/game';
 import { ChefVisual } from './chefMesh';
 import {
   buildKitchen,
   COUNTER_TOP_Y,
+  createDesignSelectionHighlight,
   createTargetHighlight,
   updateStationVisual,
   type StationVisual,
@@ -20,6 +26,11 @@ const BACK_Z = CAMERA_DIR_Z / CAMERA_DIR_LEN;
 const UP_Y = BACK_Z;
 const UP_Z = -BACK_Y;
 
+const DEFAULT_CHEF_CUSTOMIZATIONS: [ChefCustomization, ChefCustomization] = [
+  { color: 'coral', hat: 'toque' },
+  { color: 'teal', hat: 'toque' },
+];
+
 export class KitchenSceneManager {
   private readonly canvas: HTMLCanvasElement;
   private readonly renderer: THREE.WebGLRenderer;
@@ -32,16 +43,24 @@ export class KitchenSceneManager {
   private gridHeight: number;
   private levelId: number;
   private theme: FloorTheme;
+  private counterStyle: CounterStyle;
   private lastStationCount = 0;
 
   private kitchenRoot: THREE.Group | null = null;
   private stations = new Map<string, StationVisual>();
   private chefs = new Map<string, ChefVisual>();
   private highlights = new Map<string, TargetHighlightVisual>();
+  private readonly designHighlight: THREE.Group;
+  private designSelection: { gx: number; gz: number } | null = null;
+
   private readonly activePlayerIds = new Set<string>();
   private readonly targetedStations = new Set<string>();
-
   private readonly scratchVec = new THREE.Vector3();
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly pickNdc = new THREE.Vector2();
+  private readonly pickPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.4);
+  private readonly pickHit = new THREE.Vector3();
+
   private viewportWidth = 1;
   private viewportHeight = 1;
   private elapsedTime = 0;
@@ -55,6 +74,7 @@ export class KitchenSceneManager {
     this.gridHeight = initialState.gridHeight;
     this.levelId = initialState.levelId;
     this.theme = initialState.theme;
+    this.counterStyle = initialState.counterStyle ?? 'oak';
     this.lastOrdersCompleted = initialState.ordersCompleted;
 
     // Strict 60 FPS Android WebView renderer configuration
@@ -87,15 +107,20 @@ export class KitchenSceneManager {
 
     this.assets = new RenderAssets();
 
+    this.designHighlight = createDesignSelectionHighlight(this.assets);
+    this.scene.add(this.designHighlight);
+
     this.rebuildKitchen(initialState);
     this.resize();
     this.sync(initialState, 0);
   }
 
   private hasLayoutChanged(state: GameState): boolean {
+    const nextCounterStyle = state.counterStyle ?? 'oak';
     if (
       state.levelId !== this.levelId ||
       state.theme !== this.theme ||
+      nextCounterStyle !== this.counterStyle ||
       state.gridWidth !== this.gridWidth ||
       state.gridHeight !== this.gridHeight ||
       state.stations.length !== this.lastStationCount
@@ -132,6 +157,7 @@ export class KitchenSceneManager {
     this.gridHeight = state.gridHeight;
     this.levelId = state.levelId;
     this.theme = state.theme;
+    this.counterStyle = state.counterStyle ?? 'oak';
     this.lastStationCount = state.stations.length;
 
     const palette = this.assets.getThemePalette(state.theme);
@@ -143,6 +169,60 @@ export class KitchenSceneManager {
     this.scene.add(this.kitchenRoot);
 
     this.updateCameraFraming();
+    this.positionDesignSelection();
+  }
+
+  private hasNonFloorStationAt(gx: number, gz: number): boolean {
+    for (const st of this.stations.values()) {
+      if (st.gx === gx && st.gz === gz) return true;
+    }
+    return false;
+  }
+
+  private positionDesignSelection(): void {
+    if (!this.designSelection) {
+      this.designHighlight.visible = false;
+      return;
+    }
+    const { gx, gz } = this.designSelection;
+    if (gx < 0 || gx >= this.gridWidth || gz < 0 || gz >= this.gridHeight) {
+      this.designHighlight.visible = false;
+      return;
+    }
+    const y = this.hasNonFloorStationAt(gx, gz) ? COUNTER_TOP_Y + 0.03 : 0.025;
+    this.designHighlight.position.set(gx + 0.5, y, gz + 0.5);
+    this.designHighlight.visible = true;
+  }
+
+  public setDesignSelection(tile: { gx: number; gz: number } | null): void {
+    this.designSelection = tile ? { gx: tile.gx, gz: tile.gz } : null;
+    this.positionDesignSelection();
+  }
+
+  public pickTileAt(
+    clientX: number,
+    clientY: number
+  ): { gx: number; gz: number } | null {
+    if (this.disposed) return null;
+
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+
+    const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ndcY = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.pickNdc.set(ndcX, ndcY);
+
+    this.raycaster.setFromCamera(this.pickNdc, this.camera);
+    const hit = this.raycaster.ray.intersectPlane(this.pickPlane, this.pickHit);
+    if (!hit) return null;
+
+    const gx = Math.floor(hit.x);
+    const gz = Math.floor(hit.z);
+    if (gx < 0 || gx >= this.gridWidth || gz < 0 || gz >= this.gridHeight) {
+      return null;
+    }
+
+    return { gx, gz };
   }
 
   private updateCameraFraming(): void {
@@ -234,7 +314,7 @@ export class KitchenSceneManager {
     const safeDt = Math.min(Math.max(dt, 0), 0.1);
     this.elapsedTime += safeDt;
 
-    // Rebuild static kitchen only if layout changed (e.g. level switch)
+    // Rebuild static kitchen when level, theme, counterStyle, or custom layout swaps occur
     if (this.hasLayoutChanged(state)) {
       this.rebuildKitchen(state);
     }
@@ -263,35 +343,42 @@ export class KitchenSceneManager {
       }
     }
 
-    // 2. Sync players & color-coded target station highlights
+    // 2. Sync players, live chef customizations & color-matched target station highlights
     this.activePlayerIds.clear();
     this.targetedStations.clear();
     const pulse = Math.sin(this.elapsedTime * 7.5);
+    const chefCustoms = state.chefCustomizations ?? DEFAULT_CHEF_CUSTOMIZATIONS;
 
     for (const playerId of Object.keys(state.players)) {
       const player = state.players[playerId];
       this.activePlayerIds.add(playerId);
+
+      const custom =
+        chefCustoms[player.colorIndex] ??
+        DEFAULT_CHEF_CUSTOMIZATIONS[player.colorIndex];
 
       let chef = this.chefs.get(playerId);
       if (!chef || chef.colorIndex !== player.colorIndex) {
         if (chef) {
           this.scene.remove(chef.root);
         }
-        chef = new ChefVisual(player.colorIndex, this.assets);
+        chef = new ChefVisual(player.colorIndex, this.assets, custom);
         this.chefs.set(playerId, chef);
         this.scene.add(chef.root);
+      } else {
+        chef.applyCustomization(custom);
       }
       chef.sync(player, safeDt, this.elapsedTime);
 
-      // Color-coded tile frame around player.targetStationId (Coral-Gold P1 / Teal P2)
+      // Color-matched tile frame around player.targetStationId
       let highlight = this.highlights.get(playerId);
-      if (!highlight || highlight.colorIndex !== player.colorIndex) {
+      if (!highlight || highlight.chefColor !== custom.color) {
         if (highlight) {
           this.scene.remove(highlight.group);
           highlight.frameMat.dispose();
           highlight.tintMat.dispose();
         }
-        highlight = createTargetHighlight(this.assets, player.colorIndex);
+        highlight = createTargetHighlight(this.assets, custom.color);
         this.highlights.set(playerId, highlight);
         this.scene.add(highlight.group);
       }
@@ -335,7 +422,16 @@ export class KitchenSceneManager {
       }
     }
 
-    // 3. Render frame
+    // 3. Animate design mode selection highlight
+    if (this.designSelection && this.designHighlight.visible) {
+      const designPulse = Math.sin(this.elapsedTime * 6.5);
+      const scale = 1.02 + designPulse * 0.025;
+      this.designHighlight.scale.set(scale, 1, scale);
+      this.assets.designSelectFrame.opacity = 0.84 + designPulse * 0.14;
+      this.assets.designSelectTint.opacity = 0.22 + designPulse * 0.08;
+    }
+
+    // 4. Render frame
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -369,6 +465,7 @@ export class KitchenSceneManager {
       this.scene.remove(this.kitchenRoot);
       this.kitchenRoot = null;
     }
+    this.scene.remove(this.designHighlight);
     for (const chef of this.chefs.values()) {
       this.scene.remove(chef.root);
     }

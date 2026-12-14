@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { FloorTheme } from '../types/game';
+import type { ChefColorId, CounterStyle, FloorTheme } from '../types/game';
 
 export interface ThemePalette {
   floorLight: THREE.MeshLambertMaterial;
@@ -9,6 +9,21 @@ export interface ThemePalette {
   plinthTrim: THREE.MeshLambertMaterial;
   backdropHex: number;
 }
+
+export interface CounterPalette {
+  cabinet: THREE.MeshLambertMaterial;
+  trim: THREE.MeshLambertMaterial;
+  top: THREE.MeshLambertMaterial;
+}
+
+export const CHEF_COLOR_HEX: Record<ChefColorId, number> = {
+  coral: 0xff6b5b,
+  teal: 0x2ec4b6,
+  lavender: 0x9b72cf,
+  gold: 0xe9b44c,
+  forest: 0x3fa34d,
+  rose: 0xe76f9a,
+};
 
 function createBlobShadowTexture(): THREE.CanvasTexture {
   const size = 64;
@@ -54,6 +69,8 @@ export class RenderAssets {
   private readonly trackedMaterials: THREE.Material[] = [];
   private readonly trackedTextures: THREE.Texture[] = [];
   private readonly themePalettes: Record<FloorTheme, ThemePalette>;
+  private readonly counterPalettes: Record<CounterStyle, CounterPalette>;
+  private readonly chefColorMaterials: Record<ChefColorId, THREE.MeshLambertMaterial>;
 
   // Shared Geometries
   public readonly unitBox: THREE.BoxGeometry;
@@ -138,15 +155,24 @@ export class RenderAssets {
 
   public readonly chefCoral: THREE.MeshLambertMaterial;
   public readonly chefTeal: THREE.MeshLambertMaterial;
+  public readonly chefLavender: THREE.MeshLambertMaterial;
+  public readonly chefGold: THREE.MeshLambertMaterial;
+  public readonly chefForest: THREE.MeshLambertMaterial;
+  public readonly chefRose: THREE.MeshLambertMaterial;
   public readonly chefApron: THREE.MeshLambertMaterial;
   public readonly chefSkin: THREE.MeshLambertMaterial;
   public readonly chefHat: THREE.MeshLambertMaterial;
   public readonly chefEye: THREE.MeshLambertMaterial;
   public readonly chefShoe: THREE.MeshLambertMaterial;
+  public readonly crownGold: THREE.MeshLambertMaterial;
+  public readonly crownGemRed: THREE.MeshLambertMaterial;
+  public readonly bandanaTrim: THREE.MeshLambertMaterial;
 
   public readonly blobShadow: THREE.MeshBasicMaterial;
   public readonly highlightFrame: THREE.MeshBasicMaterial;
   public readonly highlightTint: THREE.MeshBasicMaterial;
+  public readonly designSelectFrame: THREE.MeshBasicMaterial;
+  public readonly designSelectTint: THREE.MeshBasicMaterial;
 
   constructor() {
     // Geometries
@@ -269,16 +295,32 @@ export class RenderAssets {
       })
     );
 
-    // Materials: Chefs
-    this.chefCoral = this.lambert(0xff6b5b);
-    this.chefTeal = this.lambert(0x2ec4b6);
+    // Materials: Chefs (6 customization colors + crown + bandana)
+    this.chefCoral = this.lambert(CHEF_COLOR_HEX.coral);
+    this.chefTeal = this.lambert(CHEF_COLOR_HEX.teal);
+    this.chefLavender = this.lambert(CHEF_COLOR_HEX.lavender);
+    this.chefGold = this.lambert(CHEF_COLOR_HEX.gold);
+    this.chefForest = this.lambert(CHEF_COLOR_HEX.forest);
+    this.chefRose = this.lambert(CHEF_COLOR_HEX.rose);
     this.chefApron = this.lambert(0xfaf6ee);
     this.chefSkin = this.lambert(0xf5c6a5);
     this.chefHat = this.lambert(0xffffff);
     this.chefEye = this.lambert(0x1f1a17);
     this.chefShoe = this.lambert(0x3b2e24);
+    this.crownGold = this.lambert(0xffd166);
+    this.crownGemRed = this.lambert(0xe63946);
+    this.bandanaTrim = this.lambert(0xfff5e4);
 
-    // Blob Shadow & Target Highlight
+    this.chefColorMaterials = {
+      coral: this.chefCoral,
+      teal: this.chefTeal,
+      lavender: this.chefLavender,
+      gold: this.chefGold,
+      forest: this.chefForest,
+      rose: this.chefRose,
+    };
+
+    // Blob Shadow, Target Highlight & Design Mode Selection Highlight
     const shadowTex = createBlobShadowTexture();
     this.trackedTextures.push(shadowTex);
     this.blobShadow = this.trackMat(
@@ -305,6 +347,46 @@ export class RenderAssets {
         depthWrite: false,
       })
     );
+
+    this.designSelectFrame = this.trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.96,
+      })
+    );
+    this.designSelectTint = this.trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xffd166,
+        transparent: true,
+        opacity: 0.28,
+        depthWrite: false,
+      })
+    );
+
+    // 4 Modular Counter Style Palettes
+    this.counterPalettes = {
+      oak: {
+        cabinet: this.cabinetCream,
+        trim: this.cabinetTrim,
+        top: this.woodOak,
+      },
+      walnut: {
+        cabinet: this.lambert(0xe5d5ba),
+        trim: this.lambert(0xcbb695),
+        top: this.lambert(0x6e4527),
+      },
+      marble: {
+        cabinet: this.lambert(0xe3e7ec),
+        trim: this.lambert(0xcbd2da),
+        top: this.lambert(0xf6f8fa),
+      },
+      mint: {
+        cabinet: this.lambert(0xbde3d1),
+        trim: this.lambert(0x9bcab4),
+        top: this.lambert(0xe8cfa4),
+      },
+    };
 
     // 5 Warm PlateUp! Level Floor & Awning Themes
     this.themePalettes = {
@@ -353,6 +435,14 @@ export class RenderAssets {
 
   public getThemePalette(theme: FloorTheme): ThemePalette {
     return this.themePalettes[theme] ?? this.themePalettes.bistro;
+  }
+
+  public getCounterPalette(style: CounterStyle): CounterPalette {
+    return this.counterPalettes[style] ?? this.counterPalettes.oak;
+  }
+
+  public getChefColorMaterial(color: ChefColorId): THREE.MeshLambertMaterial {
+    return this.chefColorMaterials[color] ?? this.chefCoral;
   }
 
   public createDynamicBurnerMaterial(): THREE.MeshLambertMaterial {
