@@ -82,6 +82,10 @@ const LOCK = `<g stroke="${O}" stroke-width="2.5"><path d="M15 21v-6a9 9 0 0 1 1
 const STAR_EMPTY = `<g stroke="${O}" stroke-width="2.5"><path d="M24 4l6 13 14 2-10 10 3 14-13-7-13 7 3-14L4 19l14-2z" fill="#d9cfbb" opacity=".75"/></g>`;
 const BACK = `<g stroke="${O}" stroke-width="2.5"><path d="M26 8L10 24l16 16v-9h12V17H26z" fill="#ffffff"/></g>`;
 const NEXT = `<g stroke="${O}" stroke-width="2.5"><path d="M22 8l16 16-16 16v-9H10V17h12z" fill="#ffffff"/></g>`;
+const COOP = `<g stroke="${O}" stroke-width="2.4"><circle cx="16" cy="18" r="7" fill="#ff6b5b"/><path d="M6 38c0-7 4.5-11 10-11s10 4 10 11z" fill="#ff6b5b"/><circle cx="32" cy="18" r="7" fill="#2ec4b6"/><path d="M22 38c0-7 4.5-11 10-11s10 4 10 11z" fill="#2ec4b6"/><path d="M11 12c-1-4 3-6 5-4 2-2 6 0 5 4zM27 12c-1-4 3-6 5-4 2-2 6 0 5 4z" fill="#ffffff"/></g>`;
+const COPY = `<g stroke="${O}" stroke-width="2.5"><rect x="16" y="12" width="22" height="28" rx="4" fill="#fffdf7"/><path d="M12 34h-2a4 4 0 0 1-4-4V10a4 4 0 0 1 4-4h16a4 4 0 0 1 4 4v2" fill="#e6dcc6"/><path d="M22 22h10M22 29h10" fill="none"/></g>`;
+const WIFI = `<g stroke="${O}" stroke-width="2.8" fill="none"><path d="M7 19c9-9 25-9 34 0"/><path d="M13 26c6-6 16-6 22 0"/><path d="M19 32c3-3 7-3 10 0"/><circle cx="24" cy="38" r="3" fill="#2ec4b6"/></g>`;
+const LEAVE = `<g stroke="${O}" stroke-width="2.5"><path d="M24 8H11a3 3 0 0 0-3 3v26a3 3 0 0 0 3 3h13" fill="none" stroke-width="3.5"/><path d="M20 24h20M33 16l8 8-8 8" fill="none" stroke="#e0432f" stroke-width="3.5"/></g>`;
 
 const UPG_STOVE = `<g stroke="${O}" stroke-width="2.5"><path d="M24 4c2 7 12 10 12 22a12 12 0 0 1-24 0c0-5 2-8 5-10 0 3 2 5 4 5 0-7 0-12 3-17z" fill="#ff8a1f"/><path d="M24 22c1 3 5 5 5 9a5 5 0 0 1-10 0c0-3 3-5 5-9z" fill="#ffd23f"/><path d="M36 40V30M32 34l4-5 4 5" fill="none" stroke="#2f9a2c" stroke-width="3.5"/></g>`;
 const UPG_KNIFE = `<g stroke="${O}" stroke-width="2.5"><path d="M6 40L32 10c3 5 3 12-1 18L14 42z" fill="#dfe6ee"/><path d="M38 4l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#ffd23f"/></g>`;
@@ -154,6 +158,10 @@ export const ICONS = {
   starFilled: svg(STAR),
   back: svg(BACK),
   next: svg(NEXT),
+  coop: svg(COOP),
+  copy: svg(COPY),
+  wifi: svg(WIFI),
+  leave: svg(LEAVE),
 } as const;
 
 export function getActionIcon(ctx: ActionContext): string {

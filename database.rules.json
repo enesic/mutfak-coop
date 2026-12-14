@@ -1,0 +1,20 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      ".read": false,
+      ".write": false,
+      "$roomCode": {
+        ".read": "$roomCode.matches(/^[0-9]{4}$/)",
+        ".write": "$roomCode.matches(/^[0-9]{4}$/)",
+        "meta": {
+          ".validate": "newData.hasChildren(['hostName', 'selectedLevelId', 'status'])"
+        },
+        "guestInput": {
+          ".validate": "newData.hasChildren(['moveX', 'moveZ', 'actionSeq', 'actionHeld'])"
+        }
+      }
+    }
+  }
+}

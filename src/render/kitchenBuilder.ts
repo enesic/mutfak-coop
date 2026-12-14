@@ -738,29 +738,54 @@ export function updateStationVisual(
   }
 }
 
-export function createTargetHighlight(assets: RenderAssets): THREE.Group {
-  const frame = new THREE.Group();
+export interface TargetHighlightVisual {
+  group: THREE.Group;
+  colorIndex: 0 | 1;
+  frameMat: THREE.MeshBasicMaterial;
+  tintMat: THREE.MeshBasicMaterial;
+}
 
-  const north = new THREE.Mesh(assets.highlightEdgeX, assets.highlightFrame);
+export function createTargetHighlight(
+  assets: RenderAssets,
+  colorIndex: 0 | 1 = 0
+): TargetHighlightVisual {
+  const frameColor = colorIndex === 0 ? 0xff8b6b : 0x2ec4b6;
+  const tintColor = colorIndex === 0 ? 0xffd166 : 0x2ec4b6;
+
+  const frameMat = new THREE.MeshBasicMaterial({
+    color: frameColor,
+    transparent: true,
+    opacity: 0.94,
+  });
+  const tintMat = new THREE.MeshBasicMaterial({
+    color: tintColor,
+    transparent: true,
+    opacity: 0.2,
+    depthWrite: false,
+  });
+
+  const group = new THREE.Group();
+
+  const north = new THREE.Mesh(assets.highlightEdgeX, frameMat);
   north.position.set(0, 0.02, -0.485);
-  frame.add(north);
+  group.add(north);
 
-  const south = new THREE.Mesh(assets.highlightEdgeX, assets.highlightFrame);
+  const south = new THREE.Mesh(assets.highlightEdgeX, frameMat);
   south.position.set(0, 0.02, 0.485);
-  frame.add(south);
+  group.add(south);
 
-  const west = new THREE.Mesh(assets.highlightEdgeZ, assets.highlightFrame);
+  const west = new THREE.Mesh(assets.highlightEdgeZ, frameMat);
   west.position.set(-0.485, 0.02, 0);
-  frame.add(west);
+  group.add(west);
 
-  const east = new THREE.Mesh(assets.highlightEdgeZ, assets.highlightFrame);
+  const east = new THREE.Mesh(assets.highlightEdgeZ, frameMat);
   east.position.set(0.485, 0.02, 0);
-  frame.add(east);
+  group.add(east);
 
-  const tint = new THREE.Mesh(assets.highlightFill, assets.highlightTint);
+  const tint = new THREE.Mesh(assets.highlightFill, tintMat);
   tint.position.y = 0.015;
-  frame.add(tint);
+  group.add(tint);
 
-  frame.visible = false;
-  return frame;
+  group.visible = false;
+  return { group, colorIndex, frameMat, tintMat };
 }

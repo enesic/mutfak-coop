@@ -1,7 +1,17 @@
 ﻿import './styles.css';
-import type { GameEvent, GameState, LevelDefinition, OrderState, PlayerProgress, StationState, UpgradeDefinition, UpgradeId } from '../types/game';
+import type {
+  CoopLobbyState,
+  GameEvent,
+  GameState,
+  LevelDefinition,
+  OrderState,
+  PlayerProgress,
+  StationState,
+  UpgradeDefinition,
+  UpgradeId,
+} from '../types/game';
 import { ICONS } from './icons';
-import { RECIPE_VIEWS, buildMenuScreen, buildShopScreen, buildSummaryScreen } from './screens';
+import { RECIPE_VIEWS, buildCoopScreen, buildMenuScreen, buildShopScreen, buildSummaryScreen } from './screens';
 
 type Projector = (x: number, y: number, z: number) => { x: number; y: number; visible: boolean };
 
@@ -11,6 +21,11 @@ export interface HUDCallbacks {
   onBuyUpgrade: (id: UpgradeId) => void;
   onToggleSound: () => void;
   onBackToMenu: () => void;
+  onCreateRoom: (levelId: number) => void;
+  onJoinRoom: (code: string) => void;
+  onLeaveRoom: () => void;
+  onStartCoopMatch: () => void;
+  onSelectCoopLevel: (levelId: number) => void;
 }
 
 interface StationOverlay {
@@ -44,8 +59,10 @@ export class GameHUD {
   private callbacks: HUDCallbacks;
   private levelEl: HTMLDivElement;
   private soundBtn: HTMLButtonElement;
+  private coopBadge: HTMLDivElement;
   private soundOn: boolean | null = null;
   private lastLevelId = -1;
+  private lastCoopBadge = '';
 
   private ordersEl: HTMLDivElement;
   private worldEl: HTMLDivElement;
@@ -88,6 +105,7 @@ export class GameHUD {
           <div class="pill score-pill"><i class="ico">${ICONS.coin}</i><span class="score-val">0</span><span class="tips-wrap"><i class="ico sm">${ICONS.star}</i><span class="tips-val">0</span></span></div>
         </div>
         <div class="combo-badge hidden"><i class="ico">${ICONS.flame}</i><span class="combo-val">x1</span></div>
+        <div class="coop-hud-badge hidden"></div>
         <div class="fps-badge">-- FPS</div>
       </div>
       <div class="hud-world"></div>
@@ -107,6 +125,7 @@ export class GameHUD {
     this.rotatePill = q('.rotate-pill');
     this.levelEl = q('.level-pill');
     this.soundBtn = q('.hud-sound');
+    this.coopBadge = q('.coop-hud-badge');
     this.soundBtn.addEventListener('click', () => this.callbacks.onToggleSound());
     q<HTMLButtonElement>('.hud-menu').addEventListener('click', () => this.callbacks.onBackToMenu());
     (this.rotatePill.querySelector('.rotate-x') as HTMLButtonElement).addEventListener('click', () => {
@@ -127,17 +146,22 @@ export class GameHUD {
     progress: PlayerProgress,
     levels: LevelDefinition[],
     upgrades: UpgradeDefinition[],
+    coop: CoopLobbyState,
     project: Projector,
     fps: number,
   ): void {
     this.progressRef = progress;
     this.levelsRef = levels;
     this.upgradesRef = upgrades;
+    this.coopRef = coop;
     this.lastState = state;
     if (state.phase !== this.phase) {
       this.phase = state.phase;
-      this.mode = 'main';
+      this.mode = state.phase === 'menu' && coop.role !== 'solo' ? 'coop' : 'main';
       this.hudRoot.classList.toggle('hud-hidden', state.phase === 'menu');
+    }
+    if (state.phase === 'menu' && coop.status === 'disconnected' && this.mode === 'main') {
+      this.mode = 'coop';
     }
     if (state.levelId !== this.lastLevelId) {
       this.lastLevelId = state.levelId;
@@ -151,6 +175,7 @@ export class GameHUD {
       this.soundOn = progress.soundEnabled;
       (this.soundBtn.firstElementChild as HTMLElement).innerHTML = progress.soundEnabled ? ICONS.soundOn : ICONS.soundOff;
     }
+    this.updateCoopBadge(coop);
     this.renderOverlay(state);
     const rf = Math.round(fps);
     if (rf !== this.lastFps) {
@@ -272,12 +297,36 @@ export class GameHUD {
   private levelsRef: LevelDefinition[] = [];
   private upgradesRef: UpgradeDefinition[] = [];
   private progressRef: PlayerProgress | null = null;
+  private coopRef: CoopLobbyState | null = null;
+
+  private updateCoopBadge(coop: CoopLobbyState): void {
+    const key = `${coop.role}|${coop.status}|${coop.roomCode ?? ''}`;
+    if (key === this.lastCoopBadge) return;
+    this.lastCoopBadge = key;
+    if (coop.role === 'solo') {
+      this.coopBadge.classList.add('hidden');
+      this.coopBadge.classList.remove('disc');
+      return;
+    }
+    this.coopBadge.classList.remove('hidden');
+    if (coop.status === 'disconnected') {
+      this.coopBadge.classList.add('disc');
+      this.coopBadge.innerHTML = `<i class="ico sm">${ICONS.warning}</i><span>Bağlantı Koptu!</span>`;
+      return;
+    }
+    this.coopBadge.classList.remove('disc');
+    const isHost = coop.role === 'host';
+    const dot = isHost ? 'coral' : 'teal';
+    const who = isHost ? 'Şef 1' : 'Şef 2';
+    this.coopBadge.innerHTML = `<span class="pdot ${dot}"></span><span>Oda ${coop.roomCode ?? '----'} · ${who}</span>`;
+  }
 
   private overlaySig = '';
 
   private renderOverlay(state: GameState): void {
     const progress = this.progressRef;
-    if (state.phase === 'playing' || !progress) {
+    const coop = this.coopRef;
+    if (state.phase === 'playing' || !progress || !coop) {
       this.overlayRoot.innerHTML = '';
       this.overlayRoot.classList.remove('active');
       this.overlaySig = '';
@@ -293,6 +342,13 @@ export class GameHUD {
       progress.soundEnabled ? 1 : 0,
       JSON.stringify(progress.levelStars),
       JSON.stringify(upg),
+      coop.role,
+      coop.transport,
+      coop.status,
+      coop.roomCode ?? '',
+      coop.guestConnected ? 1 : 0,
+      coop.selectedLevelId,
+      coop.errorMessage ?? '',
       state.phase === 'ended' ? `${state.levelId}:${state.score}:${state.tips}:${state.earnedStars}` : '',
       this.levelsRef.length,
     ].join('|');
@@ -308,6 +364,21 @@ export class GameHUD {
         onBuy: (id) => this.callbacks.onBuyUpgrade(id),
         onBack: () => this.setMode('main'),
       });
+    } else if (this.mode === 'coop') {
+      node = buildCoopScreen({
+        lobby: coop,
+        levels: this.levelsRef,
+        progress,
+        onCreateRoom: (id) => this.callbacks.onCreateRoom(id),
+        onJoinRoom: (code) => this.callbacks.onJoinRoom(code),
+        onLeaveRoom: () => this.callbacks.onLeaveRoom(),
+        onStartMatch: () => this.callbacks.onStartCoopMatch(),
+        onSelectLevel: (id) => this.callbacks.onSelectCoopLevel(id),
+        onBack: () => {
+          if (coop.role !== 'solo') this.callbacks.onLeaveRoom();
+          this.setMode('main');
+        },
+      });
     } else if (state.phase === 'menu') {
       node = buildMenuScreen({
         levels: this.levelsRef,
@@ -319,6 +390,7 @@ export class GameHUD {
         },
         onPlay: (id) => this.callbacks.onStartLevel(id),
         onShop: () => this.setMode('shop'),
+        onCoop: () => this.setMode('coop'),
         onToggleSound: () => this.callbacks.onToggleSound(),
       });
     } else {
@@ -326,21 +398,26 @@ export class GameHUD {
       node = buildSummaryScreen({
         state,
         hasNext,
+        coopRole: coop.role,
         onNext: () => this.callbacks.onStartLevel(state.levelId + 1),
         onRestart: () => this.callbacks.onRestart(),
         onShop: () => this.setMode('shop'),
         onMenu: () => this.callbacks.onBackToMenu(),
+        onLeaveRoom: () => {
+          this.callbacks.onLeaveRoom();
+          this.callbacks.onBackToMenu();
+        },
       });
     }
     this.overlayRoot.appendChild(node);
   }
 
-  private mode: 'main' | 'shop' = 'main';
+  private mode: 'main' | 'shop' | 'coop' = 'main';
   private selectedLevel = 1;
   private selectionInit = false;
   private lastState: GameState | null = null;
 
-  private setMode(m: 'main' | 'shop'): void {
+  private setMode(m: 'main' | 'shop' | 'coop'): void {
     this.mode = m;
     this.forceOverlay();
   }

@@ -198,3 +198,30 @@ export interface GameState {
   events: GameEvent[];
   sfxQueue: SfxType[];
 }
+
+export type CoopRole = 'solo' | 'host' | 'guest';
+
+export type CoopTransportMode = 'firebase' | 'local';
+
+export type RoomStatus = 'idle' | 'connecting' | 'waiting' | 'ready' | 'playing' | 'disconnected' | 'error';
+
+export interface NetworkInputPacket {
+  moveX: number;
+  moveZ: number;
+  actionSeq: number; // Increments on every actionPressed so edge taps are never missed
+  actionHeld: boolean;
+  ts: number;
+}
+
+export interface CoopLobbyState {
+  role: CoopRole;
+  transport: CoopTransportMode;
+  status: RoomStatus;
+  roomCode: string | null;
+  hostName: string;
+  guestName: string | null;
+  guestConnected: boolean;
+  selectedLevelId: number;
+  errorMessage: string | null;
+}
+

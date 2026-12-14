@@ -10,6 +10,7 @@ import type { RenderAssets } from './materialPool';
 
 export class ChefVisual {
   public readonly root: THREE.Group;
+  public readonly colorIndex: 0 | 1;
   private readonly facingGroup: THREE.Group;
   private readonly bodyRig: THREE.Group;
   private readonly leftFoot: THREE.Mesh;
@@ -27,6 +28,7 @@ export class ChefVisual {
   private workPhase = 0;
 
   constructor(colorIndex: 0 | 1, assets: RenderAssets) {
+    this.colorIndex = colorIndex;
     this.assets = assets;
     this.root = new THREE.Group();
 
@@ -94,22 +96,27 @@ export class ChefVisual {
     rightEye.position.set(0.082, 0.775, 0.178);
     this.bodyRig.add(rightEye);
 
-    // Puffy White Chef Hat (Toque)
+    // Puffy White Chef Hat (Toque) with colored ribbon band for crisp P1/P2 top-down identity
+    const hatRibbon = new THREE.Mesh(assets.unitCylinder16, outfitMat);
+    hatRibbon.scale.set(0.395, 0.055, 0.395);
+    hatRibbon.position.y = 0.945;
+    this.bodyRig.add(hatRibbon);
+
     const hatBand = new THREE.Mesh(assets.unitCylinder16, assets.chefHat);
-    hatBand.scale.set(0.38, 0.14, 0.38);
-    hatBand.position.y = 0.99;
+    hatBand.scale.set(0.38, 0.12, 0.38);
+    hatBand.position.y = 1.01;
     this.bodyRig.add(hatBand);
 
     const hatCenter = new THREE.Mesh(assets.unitSphere, assets.chefHat);
     hatCenter.scale.set(0.34, 0.24, 0.34);
-    hatCenter.position.set(0, 1.12, 0);
+    hatCenter.position.set(0, 1.13, 0);
     this.bodyRig.add(hatCenter);
 
     const puffPositions: [number, number, number][] = [
-      [-0.1, 1.09, 0.06],
-      [0.1, 1.09, 0.06],
-      [-0.08, 1.09, -0.08],
-      [0.08, 1.09, -0.08],
+      [-0.1, 1.1, 0.06],
+      [0.1, 1.1, 0.06],
+      [-0.08, 1.1, -0.08],
+      [0.08, 1.1, -0.08],
     ];
     for (const [px, py, pz] of puffPositions) {
       const puff = new THREE.Mesh(assets.unitSphere, assets.chefHat);
@@ -151,16 +158,28 @@ export class ChefVisual {
   }
 
   public sync(player: PlayerState, dt: number, elapsedTime: number): void {
-    this.root.position.set(player.x, 0, player.z);
+    const dx = player.x - this.root.position.x;
+    const dz = player.z - this.root.position.z;
+    const dist = Math.hypot(dx, dz);
 
-    if (!this.hasInitialized) {
+    // Smooth exponential interpolation for 18 Hz Co-op snapshots; snap on init/teleport
+    if (!this.hasInitialized || dt <= 0 || dist >= 2.5) {
+      this.root.position.set(player.x, 0, player.z);
+    } else {
+      const alpha = 1 - Math.exp(-22 * dt);
+      this.root.position.x += dx * alpha;
+      this.root.position.z += dz * alpha;
+    }
+
+    if (!this.hasInitialized || dt <= 0) {
       this.currentRotY = player.rotY;
       this.hasInitialized = true;
     } else {
       const delta =
         ((player.rotY - this.currentRotY + Math.PI * 3) % (Math.PI * 2)) -
         Math.PI;
-      this.currentRotY += delta * Math.min(1, 18 * dt);
+      const rotAlpha = 1 - Math.exp(-20 * dt);
+      this.currentRotY += delta * rotAlpha;
     }
     this.facingGroup.rotation.y = this.currentRotY;
 

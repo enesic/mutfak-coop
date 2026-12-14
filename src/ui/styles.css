@@ -515,3 +515,190 @@ html, body, #app {
 @media (max-width: 700px) {
   .sum-grid.four { grid-template-columns: repeat(3, 1fr); }
 }
+
+/* ---------- Phase 3: Co-op lobby & HUD ---------- */
+.coop-btn {
+  background: linear-gradient(#56e0d4, #22b2a5);
+  color: #fff;
+  -webkit-text-stroke: 0.7px var(--espresso);
+  paint-order: stroke fill;
+}
+.coop-join-btn { background: linear-gradient(#56e0d4, #22b2a5); }
+.leave-btn { background: linear-gradient(#ffd6d0, #f59c90); }
+.big-btn[disabled] { opacity: 0.45; cursor: default; filter: grayscale(0.65); }
+
+.pdot {
+  display: inline-block;
+  width: 12px; height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--espresso);
+  flex: none;
+}
+.pdot.coral { background: #ff6b5b; }
+.pdot.teal { background: #2ec4b6; }
+
+.coop-hud-badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: var(--cream);
+  border: 3px solid var(--espresso);
+  border-radius: 999px;
+  padding: 2px 10px 2px 7px;
+  font-size: 12px;
+  box-shadow: 0 3px 0 var(--espresso);
+}
+.coop-hud-badge.disc {
+  background: #ffd4cc;
+  color: #9e1b0e;
+  border-color: #9e1b0e;
+  animation: pulse 0.7s infinite;
+}
+
+.transport-badge {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 2.5px solid var(--espresso);
+  background: #f6ecd7;
+}
+.transport-badge.online { background: #d6f7ee; }
+.transport-badge.local { background: #fff0c7; }
+
+.coop-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+.coop-card {
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 10px;
+  background: #f6ecd7;
+  border: 3px solid var(--espresso);
+  border-radius: 16px;
+  padding: 12px 14px;
+  box-shadow: 0 4px 0 var(--espresso);
+}
+.coop-card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.coop-card-head h2 { margin: 0; font-size: clamp(16px, 2.8vmin, 22px); font-weight: 900; }
+.role-tag {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 2px solid var(--espresso);
+  background: var(--cream);
+}
+.role-tag.coral { background: #ffd8d3; }
+.role-tag.teal { background: #cef5f0; }
+.coop-desc { margin: 0; font-size: 12px; opacity: 0.8; line-height: 1.25; }
+
+.join-row { display: flex; align-items: center; gap: 8px; justify-content: center; width: 100%; }
+.code-input {
+  width: 126px;
+  font-family: inherit;
+  font-size: clamp(22px, 4.5vmin, 30px);
+  font-weight: 900;
+  letter-spacing: 5px;
+  text-align: center;
+  color: var(--espresso);
+  background: var(--cream);
+  border: 3px solid var(--espresso);
+  border-radius: 12px;
+  padding: 6px 8px;
+  box-shadow: inset 0 3px 0 rgba(58, 42, 29, 0.12);
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.code-input:focus { border-color: #22b2a5; box-shadow: 0 0 0 3px rgba(46, 196, 182, 0.35); }
+.coop-err {
+  color: #b82414;
+  background: #ffe0db;
+  border: 2px solid #b82414;
+  border-radius: 10px;
+  padding: 3px 10px;
+  font-size: 12px;
+}
+
+.coop-room { display: flex; flex-direction: column; gap: 10px; }
+.coop-room-top { display: flex; align-items: stretch; justify-content: center; gap: 12px; flex-wrap: wrap; }
+.code-card {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  background: #fff3c4;
+  border: 3px solid var(--espresso);
+  border-radius: 14px;
+  padding: 8px 14px;
+  box-shadow: 0 4px 0 var(--espresso);
+}
+.code-lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 0.8px; opacity: 0.75; }
+.code-row { display: flex; align-items: center; gap: 10px; }
+.code-val {
+  font-size: clamp(26px, 5.5vmin, 40px);
+  font-weight: 900;
+  letter-spacing: 6px;
+  line-height: 1;
+}
+.slots-col { display: flex; flex-direction: column; justify-content: center; gap: 6px; min-width: 220px; }
+.player-slot {
+  display: flex; align-items: center; gap: 8px;
+  background: #f6ecd7;
+  border: 2.5px solid var(--espresso);
+  border-radius: 12px;
+  padding: 6px 12px;
+  font-size: 13px;
+}
+.player-slot.coral.ready { background: #ffe3df; }
+.player-slot.teal.ready { background: #d6f7f2; }
+.player-slot.waiting { opacity: 0.7; border-style: dashed; }
+
+.mini-lvls { display: flex; gap: 6px; justify-content: center; }
+.mini-lvl {
+  flex: 1 1 0; min-width: 0;
+  display: flex; align-items: center; justify-content: center; gap: 5px;
+  font-family: inherit; font-weight: 800; font-size: 12px;
+  color: var(--espresso);
+  background: #f6ecd7;
+  border: 2.5px solid var(--espresso);
+  border-radius: 10px;
+  padding: 5px 6px;
+  box-shadow: 0 3px 0 var(--espresso);
+  cursor: pointer;
+}
+.mini-lvl span {
+  display: inline-block; width: 20px; height: 20px; line-height: 20px;
+  border-radius: 50%; background: var(--espresso); color: var(--cream); font-size: 11px; flex: none;
+}
+.mini-lvl small { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-lvl.sel { background: #fff3c4; box-shadow: 0 3px 0 var(--espresso), 0 0 0 2.5px #ffb82e; }
+.mini-lvl.locked { opacity: 0.45; cursor: default; }
+
+.coop-panel.center-panel {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 6px 0;
+}
+.guest-info { display: flex; align-items: center; justify-content: center; gap: 14px; flex-wrap: wrap; }
+.guest-lvl { font-size: 13px; background: #f6ecd7; border: 2px solid var(--espresso); border-radius: 10px; padding: 5px 10px; }
+.wait-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: #fff3c4;
+  border: 2.5px solid var(--espresso);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 13px;
+}
+.coop-warn {
+  display: flex; align-items: center; gap: 8px;
+  background: #ffd9d2;
+  border: 3px solid #9e1b0e;
+  border-radius: 14px;
+  padding: 8px 16px;
+  color: #9e1b0e;
+  font-size: 15px;
+}
+
+@media (max-height: 460px) {
+  .coop-card { padding: 8px 10px; gap: 6px; }
+  .coop-desc { display: none; }
+  .code-input { width: 108px; font-size: 20px; padding: 4px 6px; }
+  .code-card { padding: 5px 10px; }
+  .code-val { font-size: 24px; letter-spacing: 4px; }
+  .player-slot { padding: 4px 10px; font-size: 12px; }
+  .coop-room { gap: 6px; }
+  .mini-lvl { padding: 3px 4px; }
+  .mini-lvl small { font-size: 10px; }
+  .transport-badge { font-size: 10px; padding: 2px 8px; }
+}

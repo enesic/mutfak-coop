@@ -7,6 +7,7 @@ import {
   createTargetHighlight,
   updateStationVisual,
   type StationVisual,
+  type TargetHighlightVisual,
 } from './kitchenBuilder';
 import { RenderAssets } from './materialPool';
 
@@ -36,8 +37,9 @@ export class KitchenSceneManager {
   private kitchenRoot: THREE.Group | null = null;
   private stations = new Map<string, StationVisual>();
   private chefs = new Map<string, ChefVisual>();
-  private highlights = new Map<string, THREE.Group>();
+  private highlights = new Map<string, TargetHighlightVisual>();
   private readonly activePlayerIds = new Set<string>();
+  private readonly targetedStations = new Set<string>();
 
   private readonly scratchVec = new THREE.Vector3();
   private viewportWidth = 1;
@@ -261,30 +263,37 @@ export class KitchenSceneManager {
       }
     }
 
-    // 2. Sync players & target station highlights
+    // 2. Sync players & color-coded target station highlights
     this.activePlayerIds.clear();
+    this.targetedStations.clear();
     const pulse = Math.sin(this.elapsedTime * 7.5);
-    this.assets.highlightFrame.opacity = 0.84 + pulse * 0.14;
-    this.assets.highlightTint.opacity = 0.14 + pulse * 0.06;
 
     for (const playerId of Object.keys(state.players)) {
       const player = state.players[playerId];
       this.activePlayerIds.add(playerId);
 
       let chef = this.chefs.get(playerId);
-      if (!chef) {
+      if (!chef || chef.colorIndex !== player.colorIndex) {
+        if (chef) {
+          this.scene.remove(chef.root);
+        }
         chef = new ChefVisual(player.colorIndex, this.assets);
         this.chefs.set(playerId, chef);
         this.scene.add(chef.root);
       }
       chef.sync(player, safeDt, this.elapsedTime);
 
-      // Crisp golden-white tile frame around player.targetStationId
+      // Color-coded tile frame around player.targetStationId (Coral-Gold P1 / Teal P2)
       let highlight = this.highlights.get(playerId);
-      if (!highlight) {
-        highlight = createTargetHighlight(this.assets);
+      if (!highlight || highlight.colorIndex !== player.colorIndex) {
+        if (highlight) {
+          this.scene.remove(highlight.group);
+          highlight.frameMat.dispose();
+          highlight.tintMat.dispose();
+        }
+        highlight = createTargetHighlight(this.assets, player.colorIndex);
         this.highlights.set(playerId, highlight);
-        this.scene.add(highlight);
+        this.scene.add(highlight.group);
       }
 
       const targetVisual = player.targetStationId
@@ -292,16 +301,21 @@ export class KitchenSceneManager {
         : undefined;
 
       if (targetVisual) {
-        highlight.visible = true;
-        highlight.position.set(
+        const sharedTarget = this.targetedStations.has(targetVisual.id);
+        this.targetedStations.add(targetVisual.id);
+
+        highlight.group.visible = true;
+        highlight.group.position.set(
           targetVisual.gx + 0.5,
-          COUNTER_TOP_Y + 0.015,
+          COUNTER_TOP_Y + (sharedTarget ? 0.042 : 0.015),
           targetVisual.gz + 0.5
         );
-        const s = 1.0 + pulse * 0.015;
-        highlight.scale.set(s, 1, s);
+        const s = (sharedTarget ? 1.045 : 1.0) + pulse * 0.015;
+        highlight.group.scale.set(s, 1, s);
+        highlight.frameMat.opacity = 0.86 + pulse * 0.12;
+        highlight.tintMat.opacity = (sharedTarget ? 0.11 : 0.16) + pulse * 0.05;
       } else {
-        highlight.visible = false;
+        highlight.group.visible = false;
       }
     }
 
@@ -314,7 +328,9 @@ export class KitchenSceneManager {
     }
     for (const [id, hl] of this.highlights.entries()) {
       if (!this.activePlayerIds.has(id)) {
-        this.scene.remove(hl);
+        this.scene.remove(hl.group);
+        hl.frameMat.dispose();
+        hl.tintMat.dispose();
         this.highlights.delete(id);
       }
     }
@@ -357,7 +373,9 @@ export class KitchenSceneManager {
       this.scene.remove(chef.root);
     }
     for (const hl of this.highlights.values()) {
-      this.scene.remove(hl);
+      this.scene.remove(hl.group);
+      hl.frameMat.dispose();
+      hl.tintMat.dispose();
     }
 
     this.stations.clear();

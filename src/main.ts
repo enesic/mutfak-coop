@@ -1,7 +1,9 @@
 import { LEVELS } from './game/levels';
 import {
+  addPlayer,
   createInitialState,
   drainSfxQueue,
+  removePlayer,
   startGame,
   stepSimulation
 } from './game/simulation';
@@ -12,13 +14,15 @@ import {
   recordShiftResult,
   saveProgress
 } from './game/upgrades';
+import { RoomManager } from './net/roomManager';
 import { KitchenSceneManager } from './render/sceneManager';
 import { InputController } from './ui/controls';
 import { GameHUD } from './ui/hud';
 import { SoundEngine } from './ui/sound';
-import type { PlayerInput, UpgradeId } from './types/game';
+import type { GameState, PlayerInput, UpgradeId } from './types/game';
 
-const LOCAL_PLAYER_ID = 'p1';
+const HOST_PLAYER_ID = 'p1';
+const GUEST_PLAYER_ID = 'p2';
 const FIXED_DT = 1 / 60;
 const MAX_FRAME_DT = 0.05;
 
@@ -33,10 +37,11 @@ function bootstrap(): void {
   }
 
   let progress = loadProgress();
-  const state = createInitialState(1, progress.upgrades);
+  let state: GameState = createInitialState(1, progress.upgrades);
   const scene = new KitchenSceneManager(canvas, state);
   const input = new InputController(controlsRoot);
   const sound = new SoundEngine(progress.soundEnabled);
+  const room = new RoomManager();
   input.setVisible(false);
 
   const unlockAudioOnce = (): void => {
@@ -45,18 +50,52 @@ function bootstrap(): void {
   window.addEventListener('pointerdown', unlockAudioOnce, { passive: true });
   window.addEventListener('keydown', unlockAudioOnce, { passive: true });
 
-  const startSelectedLevel = (levelId: number): void => {
+  // Guest receives authoritative snapshots from Host
+  room.onRemoteState((remoteState: GameState) => {
+    const lobby = room.getState();
+    if (lobby.role !== 'guest') return;
+    const prevPhase = state.phase;
+    state = remoteState;
+    const remoteSfx = drainSfxQueue(state);
+    for (const sfx of remoteSfx) {
+      sound.play(sfx);
+    }
+    if (prevPhase === 'playing' && state.phase === 'ended') {
+      const earnedCoins = state.score + state.tips;
+      progress = recordShiftResult(progress, state.levelId, earnedCoins, state.earnedStars);
+      saveProgress(progress);
+    }
+    input.setVisible(state.phase === 'playing');
+  });
+
+  const startSoloLevel = (levelId: number): void => {
     sound.unlock();
+    removePlayer(state, GUEST_PLAYER_ID);
     startGame(state, levelId, progress.upgrades);
+    input.setVisible(true);
+  };
+
+  const startCoopMatch = (levelId: number): void => {
+    sound.unlock();
+    const lobby = room.getState();
+    if (lobby.role !== 'host') return;
+    addPlayer(state, GUEST_PLAYER_ID, lobby.guestName ?? 'Şef 2', 1);
+    startGame(state, levelId, progress.upgrades);
+    room.startMatch(state);
     input.setVisible(true);
   };
 
   const hud = new GameHUD(hudRoot, overlayRoot, {
     onStartLevel: (levelId: number) => {
-      startSelectedLevel(levelId);
+      startSoloLevel(levelId);
     },
     onRestart: () => {
-      startSelectedLevel(state.levelId);
+      const lobby = room.getState();
+      if (lobby.role === 'host') {
+        startCoopMatch(state.levelId);
+      } else if (lobby.role === 'solo') {
+        startSoloLevel(state.levelId);
+      }
     },
     onBuyUpgrade: (id: UpgradeId) => {
       sound.unlock();
@@ -81,8 +120,34 @@ function bootstrap(): void {
       }
     },
     onBackToMenu: () => {
+      const lobby = room.getState();
+      if (lobby.role !== 'solo') {
+        void room.leaveRoom();
+      }
+      removePlayer(state, GUEST_PLAYER_ID);
       state.phase = 'menu';
       input.setVisible(false);
+    },
+    onCreateRoom: (levelId: number) => {
+      sound.unlock();
+      void room.createRoom(levelId, 'Şef 1');
+    },
+    onJoinRoom: (code: string) => {
+      sound.unlock();
+      void room.joinRoom(code, 'Şef 2');
+    },
+    onLeaveRoom: () => {
+      void room.leaveRoom();
+      removePlayer(state, GUEST_PLAYER_ID);
+      state.phase = 'menu';
+      input.setVisible(false);
+    },
+    onStartCoopMatch: () => {
+      const lobby = room.getState();
+      startCoopMatch(lobby.selectedLevelId);
+    },
+    onSelectCoopLevel: (levelId: number) => {
+      room.setSelectedLevel(levelId);
     }
   });
 
@@ -114,54 +179,91 @@ function bootstrap(): void {
       fpsTimer = 0;
     }
 
-    if (state.phase === 'playing') {
+    const lobby = room.getState();
+
+    if (lobby.role === 'guest') {
+      // Guest only streams local input to Host and renders synced state
+      accumulator = 0;
       const polled: PlayerInput = input.pollInput();
-      accumulator += dt;
-      let firstSubstep = true;
-      while (accumulator >= FIXED_DT) {
-        stepSimulation(state, FIXED_DT, {
-          [LOCAL_PLAYER_ID]: firstSubstep
-            ? polled
-            : {
-                moveX: polled.moveX,
-                moveZ: polled.moveZ,
-                actionPressed: false,
-                actionHeld: polled.actionHeld
-              }
-        });
-        firstSubstep = false;
-        accumulator -= FIXED_DT;
-      }
-      if (firstSubstep && polled.actionPressed) {
-        stepSimulation(state, dt, { [LOCAL_PLAYER_ID]: polled });
+      if (state.phase === 'playing') {
+        room.sendGuestInput(polled);
       }
     } else {
-      accumulator = 0;
-      input.pollInput();
-    }
+      // Solo or Host runs authoritative simulation
+      if (state.phase === 'playing') {
+        const polled: PlayerInput = input.pollInput();
+        const guestPolled: PlayerInput | null =
+          lobby.role === 'host' ? room.consumeGuestInput() : null;
 
-    const sfxList = drainSfxQueue(state);
-    for (const sfx of sfxList) {
-      sound.play(sfx);
-    }
-
-    if (state.phase !== lastPhase) {
-      if (lastPhase === 'playing' && state.phase === 'ended') {
-        const earnedCoins = state.score + state.tips;
-        progress = recordShiftResult(progress, state.levelId, earnedCoins, state.earnedStars);
-        saveProgress(progress);
+        accumulator += dt;
+        let firstSubstep = true;
+        while (accumulator >= FIXED_DT) {
+          const stepInputs: Record<string, PlayerInput> = {
+            [HOST_PLAYER_ID]: firstSubstep
+              ? polled
+              : {
+                  moveX: polled.moveX,
+                  moveZ: polled.moveZ,
+                  actionPressed: false,
+                  actionHeld: polled.actionHeld
+                }
+          };
+          if (guestPolled) {
+            stepInputs[GUEST_PLAYER_ID] = firstSubstep
+              ? guestPolled
+              : {
+                  moveX: guestPolled.moveX,
+                  moveZ: guestPolled.moveZ,
+                  actionPressed: false,
+                  actionHeld: guestPolled.actionHeld
+                };
+          }
+          stepSimulation(state, FIXED_DT, stepInputs);
+          firstSubstep = false;
+          accumulator -= FIXED_DT;
+        }
+        if (firstSubstep && (polled.actionPressed || guestPolled?.actionPressed)) {
+          const stepInputs: Record<string, PlayerInput> = { [HOST_PLAYER_ID]: polled };
+          if (guestPolled) {
+            stepInputs[GUEST_PLAYER_ID] = guestPolled;
+          }
+          stepSimulation(state, dt, stepInputs);
+        }
+      } else {
+        accumulator = 0;
+        input.pollInput();
       }
-      input.setVisible(state.phase === 'playing');
-      lastPhase = state.phase;
+
+      const sfxList = drainSfxQueue(state);
+      for (const sfx of sfxList) {
+        sound.play(sfx);
+      }
+
+      if (state.phase !== lastPhase) {
+        if (lastPhase === 'playing' && state.phase === 'ended') {
+          const earnedCoins = state.score + state.tips;
+          progress = recordShiftResult(progress, state.levelId, earnedCoins, state.earnedStars);
+          saveProgress(progress);
+        }
+        input.setVisible(state.phase === 'playing');
+        lastPhase = state.phase;
+      }
+
+      if (lobby.role === 'host' && (state.phase === 'playing' || state.phase === 'ended')) {
+        room.publishState(state, sfxList);
+      }
     }
 
-    const localPlayer = state.players[LOCAL_PLAYER_ID];
+    const localId = lobby.role === 'guest' ? GUEST_PLAYER_ID : HOST_PLAYER_ID;
+    const localPlayer = state.players[localId];
     if (localPlayer) {
       input.setActionContext(localPlayer.actionContext);
+    } else {
+      input.setActionContext('NONE');
     }
 
     scene.sync(state, dt);
-    hud.update(state, progress, LEVELS, UPGRADES, project, currentFps);
+    hud.update(state, progress, LEVELS, UPGRADES, lobby, project, currentFps);
 
     requestAnimationFrame(frame);
   };
