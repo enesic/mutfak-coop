@@ -1,0 +1,356 @@
+import * as THREE from 'three';
+import type { GameState } from '../types/game';
+import { ChefVisual } from './chefMesh';
+import {
+  buildKitchen,
+  COUNTER_TOP_Y,
+  createTargetHighlight,
+  updateStationVisual,
+  type StationVisual,
+} from './kitchenBuilder';
+import { RenderAssets } from './materialPool';
+
+const CAMERA_FOV = 34;
+const CAMERA_DIR_Y = 12.5;
+const CAMERA_DIR_Z = 9.5;
+const CAMERA_DIR_LEN = Math.hypot(CAMERA_DIR_Y, CAMERA_DIR_Z);
+const BACK_Y = CAMERA_DIR_Y / CAMERA_DIR_LEN;
+const BACK_Z = CAMERA_DIR_Z / CAMERA_DIR_LEN;
+const UP_Y = BACK_Z;
+const UP_Z = -BACK_Y;
+
+export class KitchenSceneManager {
+  private readonly canvas: HTMLCanvasElement;
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene: THREE.Scene;
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly assets: RenderAssets;
+
+  private gridWidth: number;
+  private gridHeight: number;
+  private lastStationCount = 0;
+
+  private kitchenRoot: THREE.Group | null = null;
+  private stations = new Map<string, StationVisual>();
+  private chefs = new Map<string, ChefVisual>();
+  private highlights = new Map<string, THREE.Group>();
+  private readonly activePlayerIds = new Set<string>();
+
+  private readonly scratchVec = new THREE.Vector3();
+  private viewportWidth = 1;
+  private viewportHeight = 1;
+  private elapsedTime = 0;
+  private lastOrdersCompleted = 0;
+  private bellBounceTimer = 0;
+  private disposed = false;
+
+  constructor(canvas: HTMLCanvasElement, initialState: GameState) {
+    this.canvas = canvas;
+    this.gridWidth = initialState.gridWidth;
+    this.gridHeight = initialState.gridHeight;
+    this.lastOrdersCompleted = initialState.ordersCompleted;
+
+    // Strict 60 FPS Android WebView renderer configuration
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: false,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.shadowMap.enabled = false;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.NoToneMapping;
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color('#2b2118');
+
+    this.camera = new THREE.PerspectiveCamera(CAMERA_FOV, 16 / 9, 0.5, 90);
+
+    // Lightweight 2-light setup (1 HemisphereLight + 1 warm DirectionalLight, no shadows)
+    const hemiLight = new THREE.HemisphereLight(0xfff6e8, 0x5c4636, 1.2);
+    hemiLight.position.set(0, 20, 0);
+    this.scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xfff0d4, 1.05);
+    dirLight.position.set(10, 18, 12);
+    dirLight.castShadow = false;
+    this.scene.add(dirLight);
+
+    this.assets = new RenderAssets();
+
+    this.rebuildKitchen(initialState);
+    this.resize();
+    this.sync(initialState, 0);
+  }
+
+  private hasLayoutChanged(state: GameState): boolean {
+    if (
+      state.gridWidth !== this.gridWidth ||
+      state.gridHeight !== this.gridHeight ||
+      state.stations.length !== this.lastStationCount
+    ) {
+      return true;
+    }
+    for (const s of state.stations) {
+      if (s.type === 'floor') {
+        if (this.stations.has(s.id)) return true;
+        continue;
+      }
+      const existing = this.stations.get(s.id);
+      if (
+        !existing ||
+        existing.type !== s.type ||
+        existing.gx !== s.gx ||
+        existing.gz !== s.gz
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private rebuildKitchen(state: GameState): void {
+    if (this.kitchenRoot) {
+      this.scene.remove(this.kitchenRoot);
+      this.kitchenRoot = null;
+    }
+    this.stations.clear();
+
+    this.gridWidth = state.gridWidth;
+    this.gridHeight = state.gridHeight;
+    this.lastStationCount = state.stations.length;
+
+    const built = buildKitchen(state, this.assets);
+    this.kitchenRoot = built.root;
+    this.stations = built.stations;
+    this.scene.add(this.kitchenRoot);
+
+    this.updateCameraFraming();
+  }
+
+  private updateCameraFraming(): void {
+    const aspect = Math.max(0.3, this.viewportWidth / Math.max(1, this.viewportHeight));
+    this.camera.aspect = aspect;
+    this.camera.updateProjectionMatrix();
+
+    // Target slightly north of geometric center so kitchen sits comfortably beneath top HUD
+    const targetX = this.gridWidth * 0.5;
+    const targetY = 0.25;
+    const targetZ = this.gridHeight * 0.5 - 0.18;
+
+    const halfVRad = THREE.MathUtils.degToRad(CAMERA_FOV * 0.5);
+    const tanV = Math.tan(halfVRad);
+    const tanH = tanV * aspect;
+
+    const isPortrait = aspect < 1;
+    const fillX = isPortrait ? 0.92 : 0.88;
+    const maxTopNDC = isPortrait ? 0.72 : 0.76;
+    const maxBottomNDC = isPortrait ? 0.82 : 0.88;
+
+    const minX = -0.32;
+    const maxX = this.gridWidth + 0.32;
+    const minY = -0.28;
+    const maxY = 1.68;
+    const minZ = -0.32;
+    const maxZ = this.gridHeight + 0.32;
+
+    let requiredDist = 14.5;
+    const xs = [minX, maxX];
+    const ys = [minY, maxY];
+    const zs = [minZ, maxZ];
+
+    for (const x of xs) {
+      for (const y of ys) {
+        for (const z of zs) {
+          const rx = x - targetX;
+          const ry = y - targetY;
+          const rz = z - targetZ;
+
+          const backDot = ry * BACK_Y + rz * BACK_Z;
+          const cy = ry * UP_Y + rz * UP_Z;
+
+          const distX = backDot + Math.abs(rx) / (tanH * fillX);
+          const distY =
+            cy >= 0
+              ? backDot + cy / (tanV * maxTopNDC)
+              : backDot + -cy / (tanV * maxBottomNDC);
+
+          if (distX > requiredDist) requiredDist = distX;
+          if (distY > requiredDist) requiredDist = distY;
+        }
+      }
+    }
+
+    this.camera.position.set(
+      targetX,
+      targetY + BACK_Y * requiredDist,
+      targetZ + BACK_Z * requiredDist
+    );
+    this.camera.lookAt(targetX, targetY, targetZ);
+    this.camera.updateMatrixWorld();
+  }
+
+  public resize(): void {
+    if (this.disposed) return;
+
+    const rect = this.canvas.getBoundingClientRect();
+    const width = Math.max(
+      1,
+      Math.round(rect.width || this.canvas.clientWidth || window.innerWidth || 1)
+    );
+    const height = Math.max(
+      1,
+      Math.round(rect.height || this.canvas.clientHeight || window.innerHeight || 1)
+    );
+
+    this.viewportWidth = width;
+    this.viewportHeight = height;
+
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    this.renderer.setSize(width, height, false);
+    this.updateCameraFraming();
+  }
+
+  public sync(state: GameState, dt: number): void {
+    if (this.disposed) return;
+
+    const safeDt = Math.min(Math.max(dt, 0), 0.1);
+    this.elapsedTime += safeDt;
+
+    // Rebuild static kitchen only if layout changed (e.g. level switch)
+    if (this.hasLayoutChanged(state)) {
+      this.rebuildKitchen(state);
+    }
+
+    // Trigger golden service bell bounce when an order completes
+    if (state.ordersCompleted > this.lastOrdersCompleted) {
+      this.bellBounceTimer = 0.42;
+    }
+    this.lastOrdersCompleted = state.ordersCompleted;
+    if (this.bellBounceTimer > 0) {
+      this.bellBounceTimer = Math.max(0, this.bellBounceTimer - safeDt);
+    }
+    const bellBounce = this.bellBounceTimer / 0.42;
+
+    // 1. Update stations
+    for (const station of state.stations) {
+      const visual = this.stations.get(station.id);
+      if (visual) {
+        updateStationVisual(
+          visual,
+          station,
+          this.assets,
+          this.elapsedTime,
+          bellBounce
+        );
+      }
+    }
+
+    // 2. Sync players & target station highlights
+    this.activePlayerIds.clear();
+    const pulse = Math.sin(this.elapsedTime * 7.5);
+    this.assets.highlightFrame.opacity = 0.84 + pulse * 0.14;
+    this.assets.highlightTint.opacity = 0.14 + pulse * 0.06;
+
+    for (const playerId of Object.keys(state.players)) {
+      const player = state.players[playerId];
+      this.activePlayerIds.add(playerId);
+
+      let chef = this.chefs.get(playerId);
+      if (!chef) {
+        chef = new ChefVisual(player.colorIndex, this.assets);
+        this.chefs.set(playerId, chef);
+        this.scene.add(chef.root);
+      }
+      chef.sync(player, safeDt, this.elapsedTime);
+
+      // Crisp golden-white tile frame around player.targetStationId
+      let highlight = this.highlights.get(playerId);
+      if (!highlight) {
+        highlight = createTargetHighlight(this.assets);
+        this.highlights.set(playerId, highlight);
+        this.scene.add(highlight);
+      }
+
+      const targetVisual = player.targetStationId
+        ? this.stations.get(player.targetStationId)
+        : undefined;
+
+      if (targetVisual) {
+        highlight.visible = true;
+        highlight.position.set(
+          targetVisual.gx + 0.5,
+          COUNTER_TOP_Y + 0.015,
+          targetVisual.gz + 0.5
+        );
+        const s = 1.0 + pulse * 0.015;
+        highlight.scale.set(s, 1, s);
+      } else {
+        highlight.visible = false;
+      }
+    }
+
+    // Remove chefs/highlights for players that left
+    for (const [id, chef] of this.chefs.entries()) {
+      if (!this.activePlayerIds.has(id)) {
+        this.scene.remove(chef.root);
+        this.chefs.delete(id);
+      }
+    }
+    for (const [id, hl] of this.highlights.entries()) {
+      if (!this.activePlayerIds.has(id)) {
+        this.scene.remove(hl);
+        this.highlights.delete(id);
+      }
+    }
+
+    // 3. Render frame
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  public projectToScreen(
+    worldX: number,
+    worldY: number,
+    worldZ: number
+  ): { x: number; y: number; visible: boolean } {
+    this.scratchVec.set(worldX, worldY, worldZ).project(this.camera);
+
+    const visible =
+      this.scratchVec.z >= -1 &&
+      this.scratchVec.z <= 1 &&
+      this.scratchVec.x >= -1.15 &&
+      this.scratchVec.x <= 1.15 &&
+      this.scratchVec.y >= -1.15 &&
+      this.scratchVec.y <= 1.15;
+
+    return {
+      x: (this.scratchVec.x * 0.5 + 0.5) * this.viewportWidth,
+      y: (-this.scratchVec.y * 0.5 + 0.5) * this.viewportHeight,
+      visible,
+    };
+  }
+
+  public dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+
+    if (this.kitchenRoot) {
+      this.scene.remove(this.kitchenRoot);
+      this.kitchenRoot = null;
+    }
+    for (const chef of this.chefs.values()) {
+      this.scene.remove(chef.root);
+    }
+    for (const hl of this.highlights.values()) {
+      this.scene.remove(hl);
+    }
+
+    this.stations.clear();
+    this.chefs.clear();
+    this.highlights.clear();
+
+    this.assets.dispose();
+    this.renderer.dispose();
+  }
+}

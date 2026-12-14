@@ -1,0 +1,742 @@
+import * as THREE from 'three';
+import type { GameState, StationState, StationType } from '../types/game';
+import {
+  createCrateIconMesh,
+  createItemVisual,
+  createPlateBaseMesh,
+  createSmokePuffs,
+  getItemVisualKey,
+  updateSmokePuffs,
+  type ItemVisual,
+} from './itemMesh';
+import type { RenderAssets } from './materialPool';
+
+export const COUNTER_TOP_Y = 0.84;
+const MAX_STACK_PLATES = 8;
+
+export interface StationVisual {
+  id: string;
+  gx: number;
+  gz: number;
+  type: StationType;
+  group: THREE.Group;
+  itemAnchor: THREE.Group;
+  baseItemY: number;
+  itemKey: string;
+  itemVisual: ItemVisual | null;
+  burnerMaterial?: THREE.MeshLambertMaterial;
+  warningSmokeGroup?: THREE.Group;
+  warningSmokePuffs?: THREE.Mesh[];
+  bubblesGroup?: THREE.Group;
+  bubbles?: THREE.Mesh[];
+  knifeGroup?: THREE.Group;
+  plateStack?: THREE.Group[];
+  bellGroup?: THREE.Group;
+}
+
+export interface KitchenBuildResult {
+  root: THREE.Group;
+  stations: Map<string, StationVisual>;
+}
+
+function addModularCabinet(group: THREE.Group, assets: RenderAssets): void {
+  // Base toe-kick plinth
+  const kick = new THREE.Mesh(assets.unitBox, assets.plinthDark);
+  kick.scale.set(0.9, 0.1, 0.9);
+  kick.position.y = 0.05;
+  group.add(kick);
+
+  // Main cream cabinet body
+  const body = new THREE.Mesh(assets.unitBox, assets.cabinetCream);
+  body.scale.set(0.96, 0.66, 0.96);
+  body.position.y = 0.42;
+  group.add(body);
+
+  // Subtle decorative front/back panel trim
+  const panel = new THREE.Mesh(assets.unitBox, assets.cabinetTrim);
+  panel.scale.set(0.76, 0.44, 0.975);
+  panel.position.y = 0.42;
+  group.add(panel);
+
+  // Warm oak counter top (top surface at y = 0.84)
+  const top = new THREE.Mesh(assets.unitBox, assets.woodOak);
+  top.scale.set(0.99, 0.1, 0.99);
+  top.position.y = 0.79;
+  group.add(top);
+}
+
+function buildCrateStation(
+  station: StationState,
+  group: THREE.Group,
+  assets: RenderAssets
+): number {
+  const core = new THREE.Mesh(assets.unitBox, assets.woodCrate);
+  core.scale.set(0.88, 0.76, 0.88);
+  core.position.y = 0.38;
+  group.add(core);
+
+  // 4 corner posts
+  const postOffsets: [number, number][] = [
+    [-0.41, -0.41],
+    [0.41, -0.41],
+    [-0.41, 0.41],
+    [0.41, 0.41],
+  ];
+  for (const [px, pz] of postOffsets) {
+    const post = new THREE.Mesh(assets.unitBox, assets.woodDark);
+    post.scale.set(0.11, 0.82, 0.11);
+    post.position.set(px, 0.41, pz);
+    group.add(post);
+  }
+
+  // Horizontal wooden slats around sides
+  for (const sy of [0.16, 0.42, 0.68]) {
+    const slatFB = new THREE.Mesh(assets.unitBox, assets.woodDark);
+    slatFB.scale.set(0.94, 0.08, 0.91);
+    slatFB.position.y = sy;
+    group.add(slatFB);
+  }
+
+  // Top rim & light tray inset
+  const topRim = new THREE.Mesh(assets.unitBox, assets.woodDark);
+  topRim.scale.set(0.94, 0.06, 0.94);
+  topRim.position.y = 0.8;
+  group.add(topRim);
+
+  const topInlay = new THREE.Mesh(assets.unitBox, assets.woodLight);
+  topInlay.scale.set(0.76, 0.04, 0.76);
+  topInlay.position.y = 0.82;
+  group.add(topInlay);
+
+  // Distinct miniature food icon preview on top of crate
+  if (station.crateIngredient) {
+    const icon = createCrateIconMesh(station.crateIngredient, assets);
+    icon.position.set(0, 0.84, 0);
+    group.add(icon);
+  }
+
+  return 0.86;
+}
+
+function buildCuttingBoardStation(
+  group: THREE.Group,
+  assets: RenderAssets
+): { baseItemY: number; knifeGroup: THREE.Group } {
+  addModularCabinet(group, assets);
+
+  // Wooden chopping board
+  const board = new THREE.Mesh(assets.unitBox, assets.woodLight);
+  board.scale.set(0.62, 0.042, 0.48);
+  board.position.set(-0.04, COUNTER_TOP_Y + 0.021, 0.02);
+  group.add(board);
+
+  // Decorative wood grain stripe
+  const stripe = new THREE.Mesh(assets.unitBox, assets.woodDark);
+  stripe.scale.set(0.62, 0.044, 0.05);
+  stripe.position.set(-0.04, COUNTER_TOP_Y + 0.021, -0.15);
+  group.add(stripe);
+
+  // Silver chef knife resting beside board (animates when chopping)
+  const knifeGroup = new THREE.Group();
+  knifeGroup.position.set(0.32, COUNTER_TOP_Y + 0.035, 0.04);
+
+  const handle = new THREE.Mesh(assets.unitBox, assets.woodDark);
+  handle.scale.set(0.05, 0.04, 0.14);
+  handle.position.set(0, 0, 0.12);
+  knifeGroup.add(handle);
+
+  const blade = new THREE.Mesh(assets.unitBox, assets.steel);
+  blade.scale.set(0.02, 0.055, 0.24);
+  blade.position.set(0, 0.005, -0.06);
+  knifeGroup.add(blade);
+
+  group.add(knifeGroup);
+
+  return { baseItemY: COUNTER_TOP_Y + 0.044, knifeGroup };
+}
+
+function buildStoveStation(
+  group: THREE.Group,
+  assets: RenderAssets
+): {
+  baseItemY: number;
+  burnerMaterial: THREE.MeshLambertMaterial;
+  warningSmokeGroup: THREE.Group;
+  warningSmokePuffs: THREE.Mesh[];
+} {
+  // Charcoal stove appliance body
+  const body = new THREE.Mesh(assets.unitBox, assets.applianceDark);
+  body.scale.set(0.96, 0.78, 0.96);
+  body.position.y = 0.39;
+  group.add(body);
+
+  // Metallic stovetop bezel
+  const topPlate = new THREE.Mesh(assets.unitBox, assets.applianceTrim);
+  topPlate.scale.set(0.96, 0.06, 0.96);
+  topPlate.position.y = 0.81;
+  group.add(topPlate);
+
+  // Front oven door frame & handle
+  const ovenDoor = new THREE.Mesh(assets.unitBox, assets.applianceTrim);
+  ovenDoor.scale.set(0.74, 0.44, 0.035);
+  ovenDoor.position.set(0, 0.34, 0.48);
+  group.add(ovenDoor);
+
+  const ovenWindow = new THREE.Mesh(assets.unitBox, assets.panIron);
+  ovenWindow.scale.set(0.56, 0.24, 0.045);
+  ovenWindow.position.set(0, 0.34, 0.482);
+  group.add(ovenWindow);
+
+  const ovenHandle = new THREE.Mesh(assets.unitBox, assets.steel);
+  ovenHandle.scale.set(0.54, 0.035, 0.055);
+  ovenHandle.position.set(0, 0.52, 0.505);
+  group.add(ovenHandle);
+
+  // Control knobs
+  for (const kx of [-0.24, 0, 0.24]) {
+    const knob = new THREE.Mesh(assets.unitCylinder12, assets.steel);
+    knob.scale.set(0.065, 0.045, 0.065);
+    knob.rotation.x = Math.PI / 2;
+    knob.position.set(kx, 0.69, 0.49);
+    group.add(knob);
+  }
+
+  // Dedicated burner ring material for independent glow/warning pulse
+  const burnerMaterial = assets.createDynamicBurnerMaterial();
+  const burner = new THREE.Mesh(assets.unitCylinder16, burnerMaterial);
+  burner.scale.set(0.56, 0.025, 0.56);
+  burner.position.y = COUNTER_TOP_Y + 0.012;
+  group.add(burner);
+
+  // Black cast-iron frying pan
+  const panOuter = new THREE.Mesh(assets.unitCylinder16, assets.panIron);
+  panOuter.scale.set(0.52, 0.075, 0.52);
+  panOuter.position.y = COUNTER_TOP_Y + 0.058;
+  group.add(panOuter);
+
+  const panInner = new THREE.Mesh(assets.unitCylinder16, assets.applianceDark);
+  panInner.scale.set(0.45, 0.02, 0.45);
+  panInner.position.y = COUNTER_TOP_Y + 0.09;
+  group.add(panInner);
+
+  const panHandle = new THREE.Mesh(assets.unitBox, assets.panIron);
+  panHandle.scale.set(0.065, 0.035, 0.3);
+  panHandle.position.set(0.24, COUNTER_TOP_Y + 0.095, 0.24);
+  panHandle.rotation.y = Math.PI * 0.25;
+  group.add(panHandle);
+
+  // Rising warning smoke cubes (hidden unless isWarning)
+  const smoke = createSmokePuffs(assets, 4);
+  smoke.group.visible = false;
+  group.add(smoke.group);
+
+  return {
+    baseItemY: COUNTER_TOP_Y + 0.095,
+    burnerMaterial,
+    warningSmokeGroup: smoke.group,
+    warningSmokePuffs: smoke.puffs,
+  };
+}
+
+function buildSinkStation(
+  group: THREE.Group,
+  assets: RenderAssets
+): {
+  baseItemY: number;
+  bubblesGroup: THREE.Group;
+  bubbles: THREE.Mesh[];
+} {
+  // Cream cabinet base
+  const kick = new THREE.Mesh(assets.unitBox, assets.plinthDark);
+  kick.scale.set(0.9, 0.1, 0.9);
+  kick.position.y = 0.05;
+  group.add(kick);
+
+  const body = new THREE.Mesh(assets.unitBox, assets.cabinetCream);
+  body.scale.set(0.96, 0.64, 0.96);
+  body.position.y = 0.41;
+  group.add(body);
+
+  // Recessed stainless basin bottom
+  const basinFloor = new THREE.Mesh(assets.unitBox, assets.steelDark);
+  basinFloor.scale.set(0.76, 0.06, 0.68);
+  basinFloor.position.set(0, 0.72, 0.04);
+  group.add(basinFloor);
+
+  // 4 stainless counter top bezel borders forming recessed sink
+  const rimBack = new THREE.Mesh(assets.unitBox, assets.steel);
+  rimBack.scale.set(0.98, 0.11, 0.22);
+  rimBack.position.set(0, 0.785, -0.38);
+  group.add(rimBack);
+
+  const rimFront = new THREE.Mesh(assets.unitBox, assets.steel);
+  rimFront.scale.set(0.98, 0.11, 0.14);
+  rimFront.position.set(0, 0.785, 0.42);
+  group.add(rimFront);
+
+  const rimLeft = new THREE.Mesh(assets.unitBox, assets.steel);
+  rimLeft.scale.set(0.14, 0.11, 0.72);
+  rimLeft.position.set(-0.42, 0.785, 0.04);
+  group.add(rimLeft);
+
+  const rimRight = new THREE.Mesh(assets.unitBox, assets.steel);
+  rimRight.scale.set(0.14, 0.11, 0.72);
+  rimRight.position.set(0.42, 0.785, 0.04);
+  group.add(rimRight);
+
+  // Light-blue water surface
+  const water = new THREE.Mesh(assets.unitBox, assets.water);
+  water.scale.set(0.7, 0.025, 0.62);
+  water.position.set(0, 0.775, 0.04);
+  group.add(water);
+
+  // Curved stainless faucet at the back
+  const faucetBase = new THREE.Mesh(assets.unitCylinder12, assets.steelDark);
+  faucetBase.scale.set(0.1, 0.05, 0.1);
+  faucetBase.position.set(0, 0.86, -0.38);
+  group.add(faucetBase);
+
+  const faucetPost = new THREE.Mesh(assets.unitCylinder12, assets.steel);
+  faucetPost.scale.set(0.055, 0.24, 0.055);
+  faucetPost.position.set(0, 0.99, -0.38);
+  group.add(faucetPost);
+
+  const faucetArch = new THREE.Mesh(assets.unitBox, assets.steel);
+  faucetArch.scale.set(0.052, 0.052, 0.22);
+  faucetArch.position.set(0, 1.1, -0.29);
+  group.add(faucetArch);
+
+  const faucetNozzle = new THREE.Mesh(assets.unitCylinder12, assets.steel);
+  faucetNozzle.scale.set(0.05, 0.08, 0.05);
+  faucetNozzle.position.set(0, 1.06, -0.19);
+  group.add(faucetNozzle);
+
+  // Small tap handles
+  for (const tx of [-0.14, 0.14]) {
+    const tap = new THREE.Mesh(assets.unitCylinder12, assets.steel);
+    tap.scale.set(0.05, 0.06, 0.05);
+    tap.position.set(tx, 0.87, -0.38);
+    group.add(tap);
+  }
+
+  // Animated soap bubbles (visible only when station.isActive)
+  const bubblesGroup = new THREE.Group();
+  bubblesGroup.visible = false;
+  const bubbles: THREE.Mesh[] = [];
+  for (let i = 0; i < 6; i++) {
+    const b = new THREE.Mesh(assets.bubbleSphere, assets.bubble);
+    bubblesGroup.add(b);
+    bubbles.push(b);
+  }
+  group.add(bubblesGroup);
+
+  return {
+    baseItemY: 0.79,
+    bubblesGroup,
+    bubbles,
+  };
+}
+
+function buildPlateStation(
+  dirty: boolean,
+  group: THREE.Group,
+  assets: RenderAssets
+): { baseItemY: number; plateStack: THREE.Group[] } {
+  addModularCabinet(group, assets);
+
+  // Subtle counter mat so rack vs return is readable even when empty
+  const mat = new THREE.Mesh(
+    assets.unitBox,
+    dirty ? assets.returnAccentAmber : assets.rackAccentBlue
+  );
+  mat.scale.set(0.68, 0.018, 0.68);
+  mat.position.y = COUNTER_TOP_Y + 0.009;
+  group.add(mat);
+
+  const plateStack: THREE.Group[] = [];
+  for (let i = 0; i < MAX_STACK_PLATES; i++) {
+    const plate = createPlateBaseMesh(dirty, assets);
+    plate.position.set(
+      dirty ? ((i % 2) * 2 - 1) * 0.015 : 0,
+      COUNTER_TOP_Y + 0.018 + i * 0.048,
+      dirty ? (((i + 1) % 2) * 2 - 1) * 0.012 : 0
+    );
+    plate.rotation.y = dirty ? i * 0.85 : 0;
+    plate.visible = false;
+    group.add(plate);
+    plateStack.push(plate);
+  }
+
+  return { baseItemY: COUNTER_TOP_Y + 0.02, plateStack };
+}
+
+function buildServingWindowStation(
+  group: THREE.Group,
+  assets: RenderAssets
+): { baseItemY: number; bellGroup: THREE.Group } {
+  addModularCabinet(group, assets);
+
+  // Brass serving pass trim along front/back edge
+  const shelfTrim = new THREE.Mesh(assets.unitBox, assets.brassGold);
+  shelfTrim.scale.set(0.99, 0.03, 0.06);
+  shelfTrim.position.set(0, COUNTER_TOP_Y - 0.01, 0.47);
+  group.add(shelfTrim);
+
+  // Side wooden posts supporting the PlateUp!-style striped awning
+  for (const px of [-0.44, 0.44]) {
+    const post = new THREE.Mesh(assets.unitBox, assets.woodDark);
+    post.scale.set(0.08, 0.74, 0.08);
+    post.position.set(px, COUNTER_TOP_Y + 0.37, -0.4);
+    group.add(post);
+  }
+
+  // Slanted Red & Cream Striped Awning
+  const awning = new THREE.Group();
+  awning.position.set(0, COUNTER_TOP_Y + 0.72, -0.22);
+  awning.rotation.x = 0.28;
+
+  const stripeCount = 5;
+  const stripeWidth = 0.98 / stripeCount;
+  for (let i = 0; i < stripeCount; i++) {
+    const stripe = new THREE.Mesh(
+      assets.unitBox,
+      i % 2 === 0 ? assets.awningRed : assets.awningCream
+    );
+    stripe.scale.set(stripeWidth, 0.075, 0.46);
+    stripe.position.x = -0.49 + stripeWidth * (i + 0.5);
+    awning.add(stripe);
+
+    // Cute scalloped front valence drop
+    const lip = new THREE.Mesh(
+      assets.unitBox,
+      i % 2 === 0 ? assets.awningRed : assets.awningCream
+    );
+    lip.scale.set(stripeWidth, 0.1, 0.05);
+    lip.position.set(-0.49 + stripeWidth * (i + 0.5), -0.05, 0.21);
+    awning.add(lip);
+  }
+  group.add(awning);
+
+  // Golden Service Bell on the right corner
+  const bellGroup = new THREE.Group();
+  bellGroup.position.set(0.32, COUNTER_TOP_Y, 0.26);
+
+  const bellBase = new THREE.Mesh(assets.unitCylinder12, assets.panIron);
+  bellBase.scale.set(0.18, 0.025, 0.18);
+  bellBase.position.y = 0.012;
+  bellGroup.add(bellBase);
+
+  const bellDome = new THREE.Mesh(assets.unitSphere, assets.brassGold);
+  bellDome.scale.set(0.16, 0.13, 0.16);
+  bellDome.position.y = 0.045;
+  bellGroup.add(bellDome);
+
+  const bellButton = new THREE.Mesh(assets.unitCylinder12, assets.brassGold);
+  bellButton.scale.set(0.045, 0.035, 0.045);
+  bellButton.position.y = 0.12;
+  bellGroup.add(bellButton);
+
+  group.add(bellGroup);
+
+  return { baseItemY: COUNTER_TOP_Y, bellGroup };
+}
+
+function buildTrashStation(group: THREE.Group, assets: RenderAssets): number {
+  // Compact dark charcoal bin body
+  const bin = new THREE.Mesh(assets.unitBox, assets.applianceDark);
+  bin.scale.set(0.76, 0.68, 0.76);
+  bin.position.y = 0.34;
+  group.add(bin);
+
+  // Upper collar rim
+  const collar = new THREE.Mesh(assets.unitBox, assets.applianceTrim);
+  collar.scale.set(0.84, 0.08, 0.84);
+  collar.position.y = 0.7;
+  group.add(collar);
+
+  // Silver foot pedal
+  const pedal = new THREE.Mesh(assets.unitBox, assets.steel);
+  pedal.scale.set(0.24, 0.045, 0.1);
+  pedal.position.set(0, 0.04, 0.41);
+  group.add(pedal);
+
+  // Red flip lid
+  const lid = new THREE.Mesh(assets.unitBox, assets.trashLidRed);
+  lid.scale.set(0.82, 0.09, 0.82);
+  lid.position.set(0, 0.785, -0.01);
+  lid.rotation.x = -0.08;
+  group.add(lid);
+
+  const lidHandle = new THREE.Mesh(assets.unitBox, assets.applianceDark);
+  lidHandle.scale.set(0.28, 0.035, 0.06);
+  lidHandle.position.set(0, 0.85, 0.24);
+  group.add(lidHandle);
+
+  return 0.84;
+}
+
+export function buildKitchen(
+  state: GameState,
+  assets: RenderAssets
+): KitchenBuildResult {
+  const root = new THREE.Group();
+  const { gridWidth, gridHeight } = state;
+
+  // Checkered floor using 2 InstancedMeshes (2 draw calls total!)
+  const totalTiles = gridWidth * gridHeight;
+  const lightCount = Math.ceil(totalTiles / 2);
+  const darkCount = Math.floor(totalTiles / 2);
+
+  const lightMesh = new THREE.InstancedMesh(
+    assets.floorTile,
+    assets.floorLight,
+    lightCount
+  );
+  const darkMesh = new THREE.InstancedMesh(
+    assets.floorTile,
+    assets.floorDark,
+    darkCount
+  );
+
+  const dummy = new THREE.Object3D();
+  let li = 0;
+  let di = 0;
+  for (let gz = 0; gz < gridHeight; gz++) {
+    for (let gx = 0; gx < gridWidth; gx++) {
+      dummy.position.set(gx + 0.5, -0.06, gz + 0.5);
+      dummy.updateMatrix();
+      if ((gx + gz) % 2 === 0) {
+        lightMesh.setMatrixAt(li++, dummy.matrix);
+      } else {
+        darkMesh.setMatrixAt(di++, dummy.matrix);
+      }
+    }
+  }
+  lightMesh.instanceMatrix.needsUpdate = true;
+  darkMesh.instanceMatrix.needsUpdate = true;
+  root.add(lightMesh);
+  root.add(darkMesh);
+
+  // Cozy diorama walnut plinth & wooden border trim beneath the kitchen
+  const plinthTrim = new THREE.Mesh(assets.unitBox, assets.plinthTrim);
+  plinthTrim.scale.set(gridWidth + 0.24, 0.12, gridHeight + 0.24);
+  plinthTrim.position.set(gridWidth / 2, -0.1, gridHeight / 2);
+  root.add(plinthTrim);
+
+  const plinthBase = new THREE.Mesh(assets.unitBox, assets.plinthDark);
+  plinthBase.scale.set(gridWidth + 0.44, 0.24, gridHeight + 0.44);
+  plinthBase.position.set(gridWidth / 2, -0.25, gridHeight / 2);
+  root.add(plinthBase);
+
+  // Build every non-floor station
+  const stations = new Map<string, StationVisual>();
+
+  for (const station of state.stations) {
+    if (station.type === 'floor') continue;
+
+    const group = new THREE.Group();
+    group.position.set(station.gx + 0.5, 0, station.gz + 0.5);
+
+    const visual: StationVisual = {
+      id: station.id,
+      gx: station.gx,
+      gz: station.gz,
+      type: station.type,
+      group,
+      itemAnchor: new THREE.Group(),
+      baseItemY: COUNTER_TOP_Y,
+      itemKey: 'none',
+      itemVisual: null,
+    };
+
+    switch (station.type) {
+      case 'counter':
+        addModularCabinet(group, assets);
+        visual.baseItemY = COUNTER_TOP_Y;
+        break;
+      case 'crate':
+        visual.baseItemY = buildCrateStation(station, group, assets);
+        break;
+      case 'cutting_board': {
+        const res = buildCuttingBoardStation(group, assets);
+        visual.baseItemY = res.baseItemY;
+        visual.knifeGroup = res.knifeGroup;
+        break;
+      }
+      case 'stove': {
+        const res = buildStoveStation(group, assets);
+        visual.baseItemY = res.baseItemY;
+        visual.burnerMaterial = res.burnerMaterial;
+        visual.warningSmokeGroup = res.warningSmokeGroup;
+        visual.warningSmokePuffs = res.warningSmokePuffs;
+        break;
+      }
+      case 'sink': {
+        const res = buildSinkStation(group, assets);
+        visual.baseItemY = res.baseItemY;
+        visual.bubblesGroup = res.bubblesGroup;
+        visual.bubbles = res.bubbles;
+        break;
+      }
+      case 'plate_rack': {
+        const res = buildPlateStation(false, group, assets);
+        visual.baseItemY = res.baseItemY;
+        visual.plateStack = res.plateStack;
+        break;
+      }
+      case 'plate_return': {
+        const res = buildPlateStation(true, group, assets);
+        visual.baseItemY = res.baseItemY;
+        visual.plateStack = res.plateStack;
+        break;
+      }
+      case 'serving_window': {
+        const res = buildServingWindowStation(group, assets);
+        visual.baseItemY = res.baseItemY;
+        visual.bellGroup = res.bellGroup;
+        break;
+      }
+      case 'trash':
+        visual.baseItemY = buildTrashStation(group, assets);
+        break;
+    }
+
+    visual.itemAnchor.position.y = visual.baseItemY;
+    group.add(visual.itemAnchor);
+    root.add(group);
+    stations.set(station.id, visual);
+  }
+
+  return { root, stations };
+}
+
+export function updateStationVisual(
+  visual: StationVisual,
+  station: StationState,
+  assets: RenderAssets,
+  elapsedTime: number,
+  bellBounce: number
+): void {
+  // 1. Plate stacks (plate_rack / plate_return)
+  if (visual.plateStack) {
+    const visiblePlates = Math.min(station.plateCount, visual.plateStack.length);
+    for (let i = 0; i < visual.plateStack.length; i++) {
+      visual.plateStack[i].visible = i < visiblePlates;
+    }
+    visual.itemAnchor.position.y = visual.baseItemY + visiblePlates * 0.048;
+  }
+
+  // 2. Stove burner emissive glow & red warning pulse + smoke
+  if (visual.burnerMaterial) {
+    if (station.isWarning) {
+      const pulse = 0.5 + 0.5 * Math.sin(elapsedTime * 14);
+      visual.burnerMaterial.color.setRGB(0.65 + pulse * 0.35, 0.12, 0.08);
+      visual.burnerMaterial.emissive.setRGB(0.95 * (0.45 + 0.55 * pulse), 0.08, 0.04);
+    } else if (station.isActive) {
+      const shimmer = 0.85 + 0.15 * Math.sin(elapsedTime * 8);
+      visual.burnerMaterial.color.setHex(0xd95b1e);
+      visual.burnerMaterial.emissive.setRGB(0.9 * shimmer, 0.32 * shimmer, 0.04);
+    } else {
+      visual.burnerMaterial.color.setHex(0x2b2222);
+      visual.burnerMaterial.emissive.setHex(0x000000);
+    }
+  }
+
+  if (visual.warningSmokeGroup && visual.warningSmokePuffs) {
+    visual.warningSmokeGroup.visible = station.isWarning;
+    if (station.isWarning) {
+      updateSmokePuffs(
+        visual.warningSmokePuffs,
+        elapsedTime * 1.2,
+        COUNTER_TOP_Y + 0.22,
+        0.12
+      );
+    }
+  }
+
+  // 3. Sink animated soap bubbles when actively washing
+  if (visual.bubblesGroup && visual.bubbles) {
+    visual.bubblesGroup.visible = station.isActive;
+    if (station.isActive) {
+      const count = visual.bubbles.length;
+      for (let i = 0; i < count; i++) {
+        const b = visual.bubbles[i];
+        const phase = (elapsedTime * 1.45 + i / count) % 1;
+        const angle = i * 1.05 + elapsedTime * 1.8;
+        const r = 0.14 + (i % 2) * 0.09;
+        b.position.set(
+          Math.cos(angle) * r,
+          0.79 + phase * 0.28,
+          0.04 + Math.sin(angle) * r * 0.8
+        );
+        const s = Math.sin(phase * Math.PI) * 1.15 + 0.15;
+        b.scale.setScalar(s);
+      }
+    }
+  }
+
+  // 4. Cutting board knife lively chopping animation when actively chopping
+  if (visual.knifeGroup) {
+    if (station.isActive) {
+      const chop = Math.sin(elapsedTime * 22);
+      visual.knifeGroup.position.set(0.06, COUNTER_TOP_Y + 0.12 + Math.abs(chop) * 0.08, 0.02);
+      visual.knifeGroup.rotation.set(chop * 0.35, 0.2, 0.12);
+    } else {
+      visual.knifeGroup.position.set(0.32, COUNTER_TOP_Y + 0.035, 0.04);
+      visual.knifeGroup.rotation.set(0, 0, 0);
+    }
+  }
+
+  // 5. Serving window service bell happy bounce
+  if (visual.bellGroup) {
+    const bounceY = bellBounce > 0 ? Math.sin(bellBounce * Math.PI) * 0.1 : 0;
+    const scale = 1 + (bellBounce > 0 ? Math.sin(bellBounce * Math.PI) * 0.15 : 0);
+    visual.bellGroup.position.y = COUNTER_TOP_Y + bounceY;
+    visual.bellGroup.scale.setScalar(scale);
+  }
+
+  // 6. Station item visual (rebuild only on state key change)
+  const nextKey = getItemVisualKey(station.item);
+  if (nextKey !== visual.itemKey) {
+    visual.itemKey = nextKey;
+    if (visual.itemVisual) {
+      visual.itemAnchor.remove(visual.itemVisual.group);
+      visual.itemVisual = null;
+    }
+    if (station.item) {
+      visual.itemVisual = createItemVisual(station.item, assets);
+      visual.itemAnchor.add(visual.itemVisual.group);
+    }
+  }
+
+  if (visual.itemVisual && visual.itemVisual.smokePuffs.length > 0) {
+    updateSmokePuffs(visual.itemVisual.smokePuffs, elapsedTime, 0.14);
+  }
+}
+
+export function createTargetHighlight(assets: RenderAssets): THREE.Group {
+  const frame = new THREE.Group();
+
+  const north = new THREE.Mesh(assets.highlightEdgeX, assets.highlightFrame);
+  north.position.set(0, 0.02, -0.485);
+  frame.add(north);
+
+  const south = new THREE.Mesh(assets.highlightEdgeX, assets.highlightFrame);
+  south.position.set(0, 0.02, 0.485);
+  frame.add(south);
+
+  const west = new THREE.Mesh(assets.highlightEdgeZ, assets.highlightFrame);
+  west.position.set(-0.485, 0.02, 0);
+  frame.add(west);
+
+  const east = new THREE.Mesh(assets.highlightEdgeZ, assets.highlightFrame);
+  east.position.set(0.485, 0.02, 0);
+  frame.add(east);
+
+  const tint = new THREE.Mesh(assets.highlightFill, assets.highlightTint);
+  tint.position.y = 0.015;
+  frame.add(tint);
+
+  frame.visible = false;
+  return frame;
+}

@@ -1,0 +1,519 @@
+import * as THREE from 'three';
+import type {
+  IngredientType,
+  ItemState,
+  PlateIngredient,
+  PrepState,
+} from '../types/game';
+import type { RenderAssets } from './materialPool';
+
+export interface ItemVisual {
+  group: THREE.Group;
+  smokePuffs: THREE.Mesh[];
+}
+
+export function getItemVisualKey(item: ItemState | null): string {
+  if (!item) return 'none';
+  if (item.kind === 'ingredient') {
+    return `ing:${item.ingredient}:${item.prep}`;
+  }
+  const contentsKey = item.contents
+    .map((c) => `${c.ingredient}-${c.prep}`)
+    .sort()
+    .join(',');
+  return `plate:${item.dirty ? '1' : '0'}:${item.matchedRecipeId ?? ''}:${contentsKey}`;
+}
+
+export function createSmokePuffs(
+  assets: RenderAssets,
+  count = 4
+): { group: THREE.Group; puffs: THREE.Mesh[] } {
+  const group = new THREE.Group();
+  const puffs: THREE.Mesh[] = [];
+  for (let i = 0; i < count; i++) {
+    const puff = new THREE.Mesh(assets.smokeCube, assets.smoke);
+    group.add(puff);
+    puffs.push(puff);
+  }
+  return { group, puffs };
+}
+
+export function updateSmokePuffs(
+  puffs: THREE.Mesh[],
+  elapsedTime: number,
+  baseY: number,
+  spread = 0.085
+): void {
+  const count = puffs.length;
+  for (let i = 0; i < count; i++) {
+    const puff = puffs[i];
+    const phase = (elapsedTime * 0.95 + i / count) % 1;
+    const angle = i * 2.15 + elapsedTime * 1.6;
+    const radius = spread * (0.35 + phase * 0.85);
+    puff.position.set(
+      Math.cos(angle) * radius,
+      baseY + phase * 0.52,
+      Math.sin(angle) * radius
+    );
+    const scale = Math.sin(phase * Math.PI) * 1.15 + 0.15;
+    puff.scale.setScalar(scale);
+    puff.rotation.set(phase * 1.8, angle, phase * 1.2);
+  }
+}
+
+export function createPlateBaseMesh(
+  dirty: boolean,
+  assets: RenderAssets
+): THREE.Group {
+  const group = new THREE.Group();
+
+  const disc = new THREE.Mesh(
+    assets.plateDisc,
+    dirty ? assets.plateDirty : assets.plateClean
+  );
+  disc.position.y = 0.022;
+  group.add(disc);
+
+  const inner = new THREE.Mesh(
+    assets.plateInner,
+    dirty ? assets.plateDirty : assets.plateRim
+  );
+  inner.position.y = 0.038;
+  group.add(inner);
+
+  if (dirty) {
+    const stain1 = new THREE.Mesh(assets.unitCylinder12, assets.plateStain);
+    stain1.scale.set(0.16, 0.008, 0.13);
+    stain1.position.set(-0.05, 0.047, 0.04);
+    stain1.rotation.y = 0.5;
+    group.add(stain1);
+
+    const stain2 = new THREE.Mesh(assets.unitCylinder12, assets.plateStain);
+    stain2.scale.set(0.11, 0.008, 0.1);
+    stain2.position.set(0.07, 0.047, -0.05);
+    group.add(stain2);
+
+    const stain3 = new THREE.Mesh(assets.unitBox, assets.plateStain);
+    stain3.scale.set(0.09, 0.008, 0.04);
+    stain3.position.set(0.03, 0.047, 0.09);
+    stain3.rotation.y = -0.4;
+    group.add(stain3);
+  }
+
+  return group;
+}
+
+function buildBurntLump(assets: RenderAssets): THREE.Group {
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(assets.unitCylinder12, assets.burnt);
+  base.scale.set(0.32, 0.09, 0.3);
+  base.position.y = 0.05;
+  g.add(base);
+
+  const crust1 = new THREE.Mesh(assets.unitBox, assets.burntCrust);
+  crust1.scale.set(0.15, 0.08, 0.14);
+  crust1.position.set(-0.05, 0.09, 0.03);
+  crust1.rotation.set(0.2, 0.6, 0.15);
+  g.add(crust1);
+
+  const crust2 = new THREE.Mesh(assets.unitBox, assets.burnt);
+  crust2.scale.set(0.14, 0.07, 0.13);
+  crust2.position.set(0.06, 0.085, -0.03);
+  crust2.rotation.set(-0.15, -0.4, 0.2);
+  g.add(crust2);
+
+  return g;
+}
+
+function buildLettuceMesh(prep: PrepState, assets: RenderAssets): THREE.Group {
+  if (prep === 'burnt') return buildBurntLump(assets);
+  const g = new THREE.Group();
+
+  if (prep === 'raw') {
+    const core = new THREE.Mesh(assets.unitSphere, assets.lettuceRaw);
+    core.scale.set(0.32, 0.25, 0.32);
+    core.position.y = 0.13;
+    g.add(core);
+
+    const leafAngles = [0, Math.PI * 0.5, Math.PI, Math.PI * 1.5];
+    for (let i = 0; i < leafAngles.length; i++) {
+      const a = leafAngles[i];
+      const leaf = new THREE.Mesh(
+        assets.unitBox,
+        i % 2 === 0 ? assets.lettuceLight : assets.lettuceChopped
+      );
+      leaf.scale.set(0.18, 0.14, 0.09);
+      leaf.position.set(Math.cos(a) * 0.11, 0.12, Math.sin(a) * 0.11);
+      leaf.rotation.set(0.35 * Math.sin(a), -a + Math.PI / 2, -0.35 * Math.cos(a));
+      g.add(leaf);
+    }
+    return g;
+  }
+
+  // Chopped (or cooked fallback): crisp pile of bright shredded lettuce leaves
+  const strips: [number, number, number, number, number][] = [
+    [-0.08, 0.03, 0.04, 0.2, 0.3],
+    [0.07, 0.035, -0.05, -0.6, 0.2],
+    [0.01, 0.055, 0.02, 0.85, -0.25],
+    [-0.06, 0.055, -0.06, 1.35, 0.15],
+    [0.08, 0.05, 0.06, -1.1, -0.18],
+    [0.0, 0.075, -0.01, 0.25, 0.12],
+  ];
+  for (let i = 0; i < strips.length; i++) {
+    const [x, y, z, ry, rz] = strips[i];
+    const strip = new THREE.Mesh(
+      assets.unitBox,
+      i % 2 === 0 ? assets.lettuceChopped : assets.lettuceLight
+    );
+    strip.scale.set(0.17, 0.028, 0.075);
+    strip.position.set(x, y, z);
+    strip.rotation.set(0.1, ry, rz);
+    g.add(strip);
+  }
+  return g;
+}
+
+function buildTomatoMesh(prep: PrepState, assets: RenderAssets): THREE.Group {
+  if (prep === 'burnt') return buildBurntLump(assets);
+  const g = new THREE.Group();
+
+  if (prep === 'raw') {
+    const body = new THREE.Mesh(assets.unitSphere, assets.tomatoRaw);
+    body.scale.set(0.3, 0.24, 0.3);
+    body.position.y = 0.12;
+    g.add(body);
+
+    const stemA = new THREE.Mesh(assets.unitBox, assets.tomatoStem);
+    stemA.scale.set(0.12, 0.025, 0.032);
+    stemA.position.y = 0.245;
+    g.add(stemA);
+
+    const stemB = new THREE.Mesh(assets.unitBox, assets.tomatoStem);
+    stemB.scale.set(0.032, 0.025, 0.12);
+    stemB.position.y = 0.245;
+    g.add(stemB);
+
+    const stalk = new THREE.Mesh(assets.unitCylinder12, assets.tomatoStem);
+    stalk.scale.set(0.028, 0.045, 0.028);
+    stalk.position.y = 0.265;
+    g.add(stalk);
+    return g;
+  }
+
+  // Chopped: 3 fanned circular tomato slices
+  const sliceOffsets: [number, number, number, number][] = [
+    [-0.075, 0.022, 0.045, 0.08],
+    [0.075, 0.028, 0.035, -0.07],
+    [0.0, 0.042, -0.065, 0.05],
+  ];
+  for (const [x, y, z, tilt] of sliceOffsets) {
+    const slice = new THREE.Mesh(assets.unitCylinder12, assets.tomatoChopped);
+    slice.scale.set(0.17, 0.032, 0.17);
+    slice.position.set(x, y, z);
+    slice.rotation.z = tilt;
+    g.add(slice);
+
+    const inner = new THREE.Mesh(assets.unitCylinder12, assets.tomatoInner);
+    inner.scale.set(0.11, 0.035, 0.11);
+    inner.position.set(x, y + 0.002, z);
+    inner.rotation.z = tilt;
+    g.add(inner);
+  }
+  return g;
+}
+
+function buildMeatMesh(prep: PrepState, assets: RenderAssets): THREE.Group {
+  if (prep === 'burnt') return buildBurntLump(assets);
+  const g = new THREE.Group();
+
+  if (prep === 'raw') {
+    const steak = new THREE.Mesh(assets.unitCylinder12, assets.meatRaw);
+    steak.scale.set(0.32, 0.1, 0.26);
+    steak.position.y = 0.052;
+    g.add(steak);
+
+    const fat1 = new THREE.Mesh(assets.unitBox, assets.meatFat);
+    fat1.scale.set(0.14, 0.015, 0.035);
+    fat1.position.set(-0.04, 0.104, 0.03);
+    fat1.rotation.y = 0.4;
+    g.add(fat1);
+
+    const fat2 = new THREE.Mesh(assets.unitBox, assets.meatFat);
+    fat2.scale.set(0.1, 0.015, 0.028);
+    fat2.position.set(0.05, 0.104, -0.04);
+    fat2.rotation.y = -0.35;
+    g.add(fat2);
+    return g;
+  }
+
+  if (prep === 'chopped') {
+    const rawPatty = new THREE.Mesh(assets.unitCylinder16, assets.meatChopped);
+    rawPatty.scale.set(0.34, 0.075, 0.34);
+    rawPatty.position.y = 0.04;
+    g.add(rawPatty);
+
+    const fleck = new THREE.Mesh(assets.unitBox, assets.meatFat);
+    fleck.scale.set(0.08, 0.012, 0.04);
+    fleck.position.set(0.03, 0.08, 0.02);
+    fleck.rotation.y = 0.6;
+    g.add(fleck);
+    return g;
+  }
+
+  // Cooked: roasted brown burger patty with grill marks
+  const patty = new THREE.Mesh(assets.unitCylinder16, assets.meatCooked);
+  patty.scale.set(0.34, 0.078, 0.34);
+  patty.position.y = 0.042;
+  g.add(patty);
+
+  for (let i = -1; i <= 1; i++) {
+    const mark = new THREE.Mesh(assets.unitBox, assets.meatGrill);
+    mark.scale.set(0.24, 0.01, 0.022);
+    mark.position.set(0, 0.083, i * 0.068);
+    mark.rotation.y = 0.25;
+    g.add(mark);
+  }
+  return g;
+}
+
+function buildBunMesh(prep: PrepState, assets: RenderAssets): THREE.Group {
+  if (prep === 'burnt') return buildBurntLump(assets);
+  const g = new THREE.Group();
+
+  const bottom = new THREE.Mesh(assets.unitCylinder16, assets.bunBottom);
+  bottom.scale.set(0.34, 0.065, 0.34);
+  bottom.position.y = 0.035;
+  g.add(bottom);
+
+  const dome = new THREE.Mesh(assets.unitSphere, assets.bunTop);
+  dome.scale.set(0.35, 0.16, 0.35);
+  dome.position.y = 0.095;
+  g.add(dome);
+
+  const seeds: [number, number, number][] = [
+    [-0.06, 0.165, 0.04],
+    [0.06, 0.162, 0.03],
+    [0.0, 0.172, -0.05],
+    [-0.03, 0.168, -0.02],
+    [0.04, 0.16, -0.04],
+  ];
+  for (const [x, y, z] of seeds) {
+    const seed = new THREE.Mesh(assets.unitBox, assets.bunSesame);
+    seed.scale.set(0.028, 0.012, 0.016);
+    seed.position.set(x, y, z);
+    seed.rotation.y = x * 12;
+    g.add(seed);
+  }
+
+  return g;
+}
+
+function buildIngredientMesh(
+  ingredient: IngredientType,
+  prep: PrepState,
+  assets: RenderAssets
+): THREE.Group {
+  switch (ingredient) {
+    case 'lettuce':
+      return buildLettuceMesh(prep, assets);
+    case 'tomato':
+      return buildTomatoMesh(prep, assets);
+    case 'meat':
+      return buildMeatMesh(prep, assets);
+    case 'bun':
+      return buildBunMesh(prep, assets);
+  }
+}
+
+function buildPlatedBurger(
+  contents: PlateIngredient[],
+  assets: RenderAssets
+): THREE.Group {
+  const stack = new THREE.Group();
+  let curY = 0.044;
+
+  const hasBun = contents.some((c) => c.ingredient === 'bun');
+  const lettuce = contents.find((c) => c.ingredient === 'lettuce');
+  const meat = contents.find((c) => c.ingredient === 'meat');
+  const tomato = contents.find((c) => c.ingredient === 'tomato');
+  const bun = contents.find((c) => c.ingredient === 'bun');
+
+  const bunBurnt = bun?.prep === 'burnt';
+
+  if (hasBun) {
+    const bottomBun = new THREE.Mesh(
+      assets.unitCylinder16,
+      bunBurnt ? assets.burnt : assets.bunBottom
+    );
+    bottomBun.scale.set(0.35, 0.055, 0.35);
+    bottomBun.position.y = curY + 0.027;
+    stack.add(bottomBun);
+    curY += 0.056;
+  }
+
+  if (lettuce) {
+    const lettuceMat =
+      lettuce.prep === 'burnt' ? assets.burnt : assets.lettuceChopped;
+    for (let i = 0; i < 4; i++) {
+      const a = i * (Math.PI * 0.5) + 0.3;
+      const leaf = new THREE.Mesh(assets.unitBox, lettuceMat);
+      leaf.scale.set(0.24, 0.024, 0.16);
+      leaf.position.set(Math.cos(a) * 0.055, curY + 0.012, Math.sin(a) * 0.055);
+      leaf.rotation.y = a;
+      stack.add(leaf);
+    }
+    curY += 0.028;
+  }
+
+  if (meat) {
+    const mat =
+      meat.prep === 'burnt'
+        ? assets.burnt
+        : meat.prep === 'cooked'
+          ? assets.meatCooked
+          : assets.meatChopped;
+    const patty = new THREE.Mesh(assets.unitCylinder16, mat);
+    patty.scale.set(0.36, 0.068, 0.36);
+    patty.position.y = curY + 0.034;
+    stack.add(patty);
+    curY += 0.068;
+  }
+
+  if (tomato) {
+    const slice = new THREE.Mesh(
+      assets.unitCylinder12,
+      tomato.prep === 'burnt' ? assets.burnt : assets.tomatoChopped
+    );
+    slice.scale.set(0.29, 0.03, 0.29);
+    slice.position.y = curY + 0.015;
+    stack.add(slice);
+    curY += 0.03;
+  }
+
+  if (hasBun) {
+    const topDome = new THREE.Mesh(
+      assets.unitSphere,
+      bunBurnt ? assets.burnt : assets.bunTop
+    );
+    topDome.scale.set(0.36, 0.15, 0.36);
+    topDome.position.y = curY + 0.04;
+    stack.add(topDome);
+
+    if (!bunBurnt) {
+      const seeds: [number, number, number][] = [
+        [-0.06, 0.105, 0.04],
+        [0.055, 0.102, 0.03],
+        [0.0, 0.112, -0.05],
+        [-0.02, 0.11, -0.01],
+      ];
+      for (const [x, dy, z] of seeds) {
+        const seed = new THREE.Mesh(assets.unitBox, assets.bunSesame);
+        seed.scale.set(0.026, 0.01, 0.015);
+        seed.position.set(x, curY + dy, z);
+        seed.rotation.y = x * 14;
+        stack.add(seed);
+      }
+    }
+  }
+
+  return stack;
+}
+
+function buildPlatedSalad(
+  contents: PlateIngredient[],
+  assets: RenderAssets
+): THREE.Group {
+  const salad = new THREE.Group();
+  const baseY = 0.042;
+
+  const lettuce = contents.find((c) => c.ingredient === 'lettuce');
+  const tomato = contents.find((c) => c.ingredient === 'tomato');
+
+  if (lettuce) {
+    const bed = buildLettuceMesh(lettuce.prep, assets);
+    bed.position.y = baseY;
+    bed.scale.set(1.22, 1.05, 1.22);
+    salad.add(bed);
+  }
+
+  if (tomato) {
+    const tom = buildTomatoMesh(tomato.prep, assets);
+    tom.position.y = lettuce ? baseY + 0.055 : baseY;
+    tom.scale.set(1.05, 1.0, 1.05);
+    salad.add(tom);
+  }
+
+  // Render any extra non-salad ingredients cleanly on top if somehow mixed
+  for (const c of contents) {
+    if (c.ingredient !== 'lettuce' && c.ingredient !== 'tomato') {
+      const extra = buildIngredientMesh(c.ingredient, c.prep, assets);
+      extra.position.set(0, baseY + 0.06, 0);
+      extra.scale.setScalar(0.85);
+      salad.add(extra);
+    }
+  }
+
+  return salad;
+}
+
+export function createItemVisual(
+  item: ItemState,
+  assets: RenderAssets
+): ItemVisual {
+  const group = new THREE.Group();
+  let hasBurnt = false;
+
+  if (item.kind === 'ingredient') {
+    const mesh = buildIngredientMesh(item.ingredient, item.prep, assets);
+    group.add(mesh);
+    hasBurnt = item.prep === 'burnt';
+  } else {
+    const plateBase = createPlateBaseMesh(item.dirty, assets);
+    group.add(plateBase);
+
+    if (item.contents.length > 0) {
+      hasBurnt = item.contents.some((c) => c.prep === 'burnt');
+      const hasBun = item.contents.some((c) => c.ingredient === 'bun');
+
+      if (item.matchedRecipeId === 'burger' || hasBun) {
+        group.add(buildPlatedBurger(item.contents, assets));
+      } else if (
+        item.matchedRecipeId === 'salad' ||
+        item.contents.every(
+          (c) => c.ingredient === 'lettuce' || c.ingredient === 'tomato'
+        )
+      ) {
+        group.add(buildPlatedSalad(item.contents, assets));
+      } else {
+        // Generic clean arrangement for partial non-bun combos (e.g. cooked patty on plate)
+        const count = item.contents.length;
+        for (let i = 0; i < count; i++) {
+          const entry = item.contents[i];
+          const sub = buildIngredientMesh(entry.ingredient, entry.prep, assets);
+          const offset = count === 1 ? 0 : (i - (count - 1) / 2) * 0.14;
+          sub.position.set(offset, 0.044 + i * 0.02, 0);
+          sub.scale.setScalar(count === 1 ? 0.96 : 0.8);
+          group.add(sub);
+        }
+      }
+    }
+  }
+
+  let smokePuffs: THREE.Mesh[] = [];
+  if (hasBurnt) {
+    const smoke = createSmokePuffs(assets, 4);
+    group.add(smoke.group);
+    smokePuffs = smoke.puffs;
+  }
+
+  return { group, smokePuffs };
+}
+
+export function createCrateIconMesh(
+  ingredient: IngredientType,
+  assets: RenderAssets
+): THREE.Group {
+  const icon = buildIngredientMesh(ingredient, 'raw', assets);
+  icon.scale.setScalar(1.12);
+  return icon;
+}
