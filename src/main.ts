@@ -1,8 +1,22 @@
-import { createInitialState, startGame, stepSimulation } from './game/simulation';
+import { LEVELS } from './game/levels';
+import {
+  createInitialState,
+  drainSfxQueue,
+  startGame,
+  stepSimulation
+} from './game/simulation';
+import {
+  UPGRADES,
+  buyUpgrade,
+  loadProgress,
+  recordShiftResult,
+  saveProgress
+} from './game/upgrades';
 import { KitchenSceneManager } from './render/sceneManager';
 import { InputController } from './ui/controls';
 import { GameHUD } from './ui/hud';
-import type { PlayerInput } from './types/game';
+import { SoundEngine } from './ui/sound';
+import type { PlayerInput, UpgradeId } from './types/game';
 
 const LOCAL_PLAYER_ID = 'p1';
 const FIXED_DT = 1 / 60;
@@ -18,19 +32,57 @@ function bootstrap(): void {
     throw new Error('Gerekli DOM elemanları (#game-canvas, #hud-root, #controls-root, #overlay-root) bulunamadı.');
   }
 
-  const state = createInitialState(150);
+  let progress = loadProgress();
+  const state = createInitialState(1, progress.upgrades);
   const scene = new KitchenSceneManager(canvas, state);
   const input = new InputController(controlsRoot);
+  const sound = new SoundEngine(progress.soundEnabled);
   input.setVisible(false);
 
+  const unlockAudioOnce = (): void => {
+    sound.unlock();
+  };
+  window.addEventListener('pointerdown', unlockAudioOnce, { passive: true });
+  window.addEventListener('keydown', unlockAudioOnce, { passive: true });
+
+  const startSelectedLevel = (levelId: number): void => {
+    sound.unlock();
+    startGame(state, levelId, progress.upgrades);
+    input.setVisible(true);
+  };
+
   const hud = new GameHUD(hudRoot, overlayRoot, {
-    onStart: () => {
-      startGame(state);
-      input.setVisible(true);
+    onStartLevel: (levelId: number) => {
+      startSelectedLevel(levelId);
     },
     onRestart: () => {
-      startGame(state);
-      input.setVisible(true);
+      startSelectedLevel(state.levelId);
+    },
+    onBuyUpgrade: (id: UpgradeId) => {
+      sound.unlock();
+      if (buyUpgrade(progress, id)) {
+        saveProgress(progress);
+        state.upgrades = { ...progress.upgrades };
+        sound.play('serve_ok');
+      } else {
+        sound.play('serve_wrong');
+      }
+    },
+    onToggleSound: () => {
+      sound.unlock();
+      progress = {
+        ...progress,
+        soundEnabled: !progress.soundEnabled
+      };
+      sound.setEnabled(progress.soundEnabled);
+      saveProgress(progress);
+      if (progress.soundEnabled) {
+        sound.play('pickup');
+      }
+    },
+    onBackToMenu: () => {
+      state.phase = 'menu';
+      input.setVisible(false);
     }
   });
 
@@ -85,10 +137,20 @@ function bootstrap(): void {
       }
     } else {
       accumulator = 0;
-      input.pollInput(); // Flush any pending edge press while in menu/ended
+      input.pollInput();
+    }
+
+    const sfxList = drainSfxQueue(state);
+    for (const sfx of sfxList) {
+      sound.play(sfx);
     }
 
     if (state.phase !== lastPhase) {
+      if (lastPhase === 'playing' && state.phase === 'ended') {
+        const earnedCoins = state.score + state.tips;
+        progress = recordShiftResult(progress, state.levelId, earnedCoins, state.earnedStars);
+        saveProgress(progress);
+      }
       input.setVisible(state.phase === 'playing');
       lastPhase = state.phase;
     }
@@ -99,7 +161,7 @@ function bootstrap(): void {
     }
 
     scene.sync(state, dt);
-    hud.update(state, project, currentFps);
+    hud.update(state, progress, LEVELS, UPGRADES, project, currentFps);
 
     requestAnimationFrame(frame);
   };

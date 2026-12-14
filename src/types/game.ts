@@ -1,8 +1,15 @@
-export type IngredientType = 'lettuce' | 'tomato' | 'meat' | 'bun';
+export type IngredientType = 'lettuce' | 'tomato' | 'meat' | 'bun' | 'cheese';
 
 export type PrepState = 'raw' | 'chopped' | 'cooked' | 'burnt';
 
-export type RecipeId = 'salad' | 'burger';
+export type RecipeId = 'salad' | 'burger' | 'soup' | 'cheeseburger';
+
+export type UpgradeId =
+  | 'fast_stove'
+  | 'sharp_knife'
+  | 'turbo_sink'
+  | 'extra_time'
+  | 'non_slip_shoes';
 
 export type StationType =
   | 'floor'
@@ -45,7 +52,15 @@ export interface PlateItem {
   matchedRecipeId?: RecipeId;
 }
 
-export type ItemState = IngredientItem | PlateItem;
+export interface PotItem {
+  kind: 'pot';
+  ingredient: 'tomato';
+  count: number; // 0..3 chopped tomatoes
+  maxCount: number; // 3
+  prep: 'raw' | 'cooked' | 'burnt';
+}
+
+export type ItemState = IngredientItem | PlateItem | PotItem;
 
 export interface StationState {
   id: string;
@@ -97,6 +112,19 @@ export interface GameEvent {
   createdAt: number;
 }
 
+export type SfxType =
+  | 'pickup'
+  | 'drop'
+  | 'chop'
+  | 'cook_done'
+  | 'burn_warn'
+  | 'burn'
+  | 'wash_done'
+  | 'serve_ok'
+  | 'serve_wrong'
+  | 'order_expired'
+  | 'shift_end';
+
 export interface PlayerInput {
   moveX: number; // -1..1
   moveZ: number; // -1..1
@@ -110,11 +138,50 @@ export interface RecipeDefinition {
   ingredients: PlateIngredient[];
   reward: number;
   timeLimit: number;
+  usesPot?: boolean;
+}
+
+export type FloorTheme = 'bistro' | 'terracotta' | 'diner' | 'sage' | 'royal';
+
+export interface LevelDefinition {
+  id: number;
+  name: string;
+  subtitle: string;
+  theme: FloorTheme;
+  dayDuration: number;
+  allowedRecipes: RecipeId[];
+  starThresholds: [number, number, number];
+  /** 7 rows x 10 cols compact map codes */
+  layout: string[];
+}
+
+export interface UpgradeDefinition {
+  id: UpgradeId;
+  name: string;
+  description: string;
+  maxLevel: number;
+  costs: [number, number, number];
+  effectLabels: [string, string, string];
+}
+
+export interface PlayerProgress {
+  coins: number;
+  unlockedLevel: number;
+  levelStars: Record<number, number>;
+  upgrades: Record<UpgradeId, number>;
+  soundEnabled: boolean;
 }
 
 export interface GameState {
   gridWidth: number;
   gridHeight: number;
+  levelId: number;
+  levelName: string;
+  theme: FloorTheme;
+  allowedRecipes: RecipeId[];
+  starThresholds: [number, number, number];
+  earnedStars: number;
+  upgrades: Record<UpgradeId, number>;
   phase: 'menu' | 'playing' | 'ended';
   elapsedTime: number;
   timeRemaining: number;
@@ -129,4 +196,5 @@ export interface GameState {
   orders: OrderState[];
   pendingPlateReturns: PendingPlateReturn[];
   events: GameEvent[];
+  sfxQueue: SfxType[];
 }

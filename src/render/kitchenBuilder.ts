@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import type { GameState, StationState, StationType } from '../types/game';
+import type {
+  GameState,
+  IngredientType,
+  StationState,
+  StationType,
+} from '../types/game';
 import {
   createCrateIconMesh,
   createItemVisual,
@@ -9,7 +14,7 @@ import {
   updateSmokePuffs,
   type ItemVisual,
 } from './itemMesh';
-import type { RenderAssets } from './materialPool';
+import type { RenderAssets, ThemePalette } from './materialPool';
 
 export const COUNTER_TOP_Y = 0.84;
 const MAX_STACK_PLATES = 8;
@@ -19,12 +24,14 @@ export interface StationVisual {
   gx: number;
   gz: number;
   type: StationType;
+  crateIngredient?: IngredientType;
   group: THREE.Group;
   itemAnchor: THREE.Group;
   baseItemY: number;
   itemKey: string;
   itemVisual: ItemVisual | null;
   burnerMaterial?: THREE.MeshLambertMaterial;
+  panGroup?: THREE.Group;
   warningSmokeGroup?: THREE.Group;
   warningSmokePuffs?: THREE.Mesh[];
   bubblesGroup?: THREE.Group;
@@ -161,6 +168,7 @@ function buildStoveStation(
 ): {
   baseItemY: number;
   burnerMaterial: THREE.MeshLambertMaterial;
+  panGroup: THREE.Group;
   warningSmokeGroup: THREE.Group;
   warningSmokePuffs: THREE.Mesh[];
 } {
@@ -208,22 +216,24 @@ function buildStoveStation(
   burner.position.y = COUNTER_TOP_Y + 0.012;
   group.add(burner);
 
-  // Black cast-iron frying pan
+  // Black cast-iron frying pan (hidden automatically when a soup pot sits on this burner)
+  const panGroup = new THREE.Group();
   const panOuter = new THREE.Mesh(assets.unitCylinder16, assets.panIron);
   panOuter.scale.set(0.52, 0.075, 0.52);
   panOuter.position.y = COUNTER_TOP_Y + 0.058;
-  group.add(panOuter);
+  panGroup.add(panOuter);
 
   const panInner = new THREE.Mesh(assets.unitCylinder16, assets.applianceDark);
   panInner.scale.set(0.45, 0.02, 0.45);
   panInner.position.y = COUNTER_TOP_Y + 0.09;
-  group.add(panInner);
+  panGroup.add(panInner);
 
   const panHandle = new THREE.Mesh(assets.unitBox, assets.panIron);
   panHandle.scale.set(0.065, 0.035, 0.3);
   panHandle.position.set(0.24, COUNTER_TOP_Y + 0.095, 0.24);
   panHandle.rotation.y = Math.PI * 0.25;
-  group.add(panHandle);
+  panGroup.add(panHandle);
+  group.add(panGroup);
 
   // Rising warning smoke cubes (hidden unless isWarning)
   const smoke = createSmokePuffs(assets, 4);
@@ -233,6 +243,7 @@ function buildStoveStation(
   return {
     baseItemY: COUNTER_TOP_Y + 0.095,
     burnerMaterial,
+    panGroup,
     warningSmokeGroup: smoke.group,
     warningSmokePuffs: smoke.puffs,
   };
@@ -372,7 +383,8 @@ function buildPlateStation(
 
 function buildServingWindowStation(
   group: THREE.Group,
-  assets: RenderAssets
+  assets: RenderAssets,
+  palette: ThemePalette
 ): { baseItemY: number; bellGroup: THREE.Group } {
   addModularCabinet(group, assets);
 
@@ -390,7 +402,7 @@ function buildServingWindowStation(
     group.add(post);
   }
 
-  // Slanted Red & Cream Striped Awning
+  // Slanted Theme-Colored Striped Awning
   const awning = new THREE.Group();
   awning.position.set(0, COUNTER_TOP_Y + 0.72, -0.22);
   awning.rotation.x = 0.28;
@@ -398,19 +410,15 @@ function buildServingWindowStation(
   const stripeCount = 5;
   const stripeWidth = 0.98 / stripeCount;
   for (let i = 0; i < stripeCount; i++) {
-    const stripe = new THREE.Mesh(
-      assets.unitBox,
-      i % 2 === 0 ? assets.awningRed : assets.awningCream
-    );
+    const stripeMat =
+      i % 2 === 0 ? palette.awningPrimary : palette.awningSecondary;
+    const stripe = new THREE.Mesh(assets.unitBox, stripeMat);
     stripe.scale.set(stripeWidth, 0.075, 0.46);
     stripe.position.x = -0.49 + stripeWidth * (i + 0.5);
     awning.add(stripe);
 
     // Cute scalloped front valence drop
-    const lip = new THREE.Mesh(
-      assets.unitBox,
-      i % 2 === 0 ? assets.awningRed : assets.awningCream
-    );
+    const lip = new THREE.Mesh(assets.unitBox, stripeMat);
     lip.scale.set(stripeWidth, 0.1, 0.05);
     lip.position.set(-0.49 + stripeWidth * (i + 0.5), -0.05, 0.21);
     awning.add(lip);
@@ -481,6 +489,7 @@ export function buildKitchen(
 ): KitchenBuildResult {
   const root = new THREE.Group();
   const { gridWidth, gridHeight } = state;
+  const palette = assets.getThemePalette(state.theme);
 
   // Checkered floor using 2 InstancedMeshes (2 draw calls total!)
   const totalTiles = gridWidth * gridHeight;
@@ -489,12 +498,12 @@ export function buildKitchen(
 
   const lightMesh = new THREE.InstancedMesh(
     assets.floorTile,
-    assets.floorLight,
+    palette.floorLight,
     lightCount
   );
   const darkMesh = new THREE.InstancedMesh(
     assets.floorTile,
-    assets.floorDark,
+    palette.floorDark,
     darkCount
   );
 
@@ -517,8 +526,8 @@ export function buildKitchen(
   root.add(lightMesh);
   root.add(darkMesh);
 
-  // Cozy diorama walnut plinth & wooden border trim beneath the kitchen
-  const plinthTrim = new THREE.Mesh(assets.unitBox, assets.plinthTrim);
+  // Cozy diorama walnut plinth & theme-tinted border trim beneath the kitchen
+  const plinthTrim = new THREE.Mesh(assets.unitBox, palette.plinthTrim);
   plinthTrim.scale.set(gridWidth + 0.24, 0.12, gridHeight + 0.24);
   plinthTrim.position.set(gridWidth / 2, -0.1, gridHeight / 2);
   root.add(plinthTrim);
@@ -542,6 +551,7 @@ export function buildKitchen(
       gx: station.gx,
       gz: station.gz,
       type: station.type,
+      crateIngredient: station.crateIngredient,
       group,
       itemAnchor: new THREE.Group(),
       baseItemY: COUNTER_TOP_Y,
@@ -567,6 +577,7 @@ export function buildKitchen(
         const res = buildStoveStation(group, assets);
         visual.baseItemY = res.baseItemY;
         visual.burnerMaterial = res.burnerMaterial;
+        visual.panGroup = res.panGroup;
         visual.warningSmokeGroup = res.warningSmokeGroup;
         visual.warningSmokePuffs = res.warningSmokePuffs;
         break;
@@ -591,7 +602,7 @@ export function buildKitchen(
         break;
       }
       case 'serving_window': {
-        const res = buildServingWindowStation(group, assets);
+        const res = buildServingWindowStation(group, assets, palette);
         visual.baseItemY = res.baseItemY;
         visual.bellGroup = res.bellGroup;
         break;
@@ -626,7 +637,15 @@ export function updateStationVisual(
     visual.itemAnchor.position.y = visual.baseItemY + visiblePlates * 0.048;
   }
 
-  // 2. Stove burner emissive glow & red warning pulse + smoke
+  // 2. Stove burner emissive glow, frying pan vs pot seating, & red warning pulse + smoke
+  if (visual.panGroup) {
+    const hasPot = station.item?.kind === 'pot';
+    visual.panGroup.visible = !hasPot;
+    visual.itemAnchor.position.y = hasPot
+      ? COUNTER_TOP_Y + 0.025
+      : visual.baseItemY;
+  }
+
   if (visual.burnerMaterial) {
     if (station.isWarning) {
       const pulse = 0.5 + 0.5 * Math.sin(elapsedTime * 14);
@@ -645,10 +664,14 @@ export function updateStationVisual(
   if (visual.warningSmokeGroup && visual.warningSmokePuffs) {
     visual.warningSmokeGroup.visible = station.isWarning;
     if (station.isWarning) {
+      const warnBaseY =
+        station.item?.kind === 'pot'
+          ? COUNTER_TOP_Y + 0.3
+          : COUNTER_TOP_Y + 0.22;
       updateSmokePuffs(
         visual.warningSmokePuffs,
         elapsedTime * 1.2,
-        COUNTER_TOP_Y + 0.22,
+        warnBaseY,
         0.12
       );
     }
@@ -710,7 +733,8 @@ export function updateStationVisual(
   }
 
   if (visual.itemVisual && visual.itemVisual.smokePuffs.length > 0) {
-    updateSmokePuffs(visual.itemVisual.smokePuffs, elapsedTime, 0.14);
+    const puffBaseY = station.item?.kind === 'pot' ? 0.27 : 0.16;
+    updateSmokePuffs(visual.itemVisual.smokePuffs, elapsedTime, puffBaseY);
   }
 }
 

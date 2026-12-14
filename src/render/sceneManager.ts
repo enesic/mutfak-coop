@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { GameState } from '../types/game';
+import type { FloorTheme, GameState } from '../types/game';
 import { ChefVisual } from './chefMesh';
 import {
   buildKitchen,
@@ -23,11 +23,14 @@ export class KitchenSceneManager {
   private readonly canvas: HTMLCanvasElement;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
+  private readonly sceneBackground: THREE.Color;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly assets: RenderAssets;
 
   private gridWidth: number;
   private gridHeight: number;
+  private levelId: number;
+  private theme: FloorTheme;
   private lastStationCount = 0;
 
   private kitchenRoot: THREE.Group | null = null;
@@ -48,6 +51,8 @@ export class KitchenSceneManager {
     this.canvas = canvas;
     this.gridWidth = initialState.gridWidth;
     this.gridHeight = initialState.gridHeight;
+    this.levelId = initialState.levelId;
+    this.theme = initialState.theme;
     this.lastOrdersCompleted = initialState.ordersCompleted;
 
     // Strict 60 FPS Android WebView renderer configuration
@@ -63,7 +68,8 @@ export class KitchenSceneManager {
     this.renderer.toneMapping = THREE.NoToneMapping;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#2b2118');
+    this.sceneBackground = new THREE.Color('#2b2118');
+    this.scene.background = this.sceneBackground;
 
     this.camera = new THREE.PerspectiveCamera(CAMERA_FOV, 16 / 9, 0.5, 90);
 
@@ -86,6 +92,8 @@ export class KitchenSceneManager {
 
   private hasLayoutChanged(state: GameState): boolean {
     if (
+      state.levelId !== this.levelId ||
+      state.theme !== this.theme ||
       state.gridWidth !== this.gridWidth ||
       state.gridHeight !== this.gridHeight ||
       state.stations.length !== this.lastStationCount
@@ -102,7 +110,8 @@ export class KitchenSceneManager {
         !existing ||
         existing.type !== s.type ||
         existing.gx !== s.gx ||
-        existing.gz !== s.gz
+        existing.gz !== s.gz ||
+        existing.crateIngredient !== s.crateIngredient
       ) {
         return true;
       }
@@ -119,7 +128,12 @@ export class KitchenSceneManager {
 
     this.gridWidth = state.gridWidth;
     this.gridHeight = state.gridHeight;
+    this.levelId = state.levelId;
+    this.theme = state.theme;
     this.lastStationCount = state.stations.length;
+
+    const palette = this.assets.getThemePalette(state.theme);
+    this.sceneBackground.setHex(palette.backdropHex);
 
     const built = buildKitchen(state, this.assets);
     this.kitchenRoot = built.root;

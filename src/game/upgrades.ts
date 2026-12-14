@@ -1,0 +1,172 @@
+import type { PlayerProgress, UpgradeDefinition, UpgradeId } from '../types/game';
+import { LEVELS } from './levels';
+
+export const UPGRADES: UpgradeDefinition[] = [
+  {
+    id: 'fast_stove',
+    name: 'Hızlı Ocak',
+    description: 'Et ve çorba daha hızlı pişer.',
+    maxLevel: 3,
+    costs: [80, 180, 320],
+    effectLabels: ['+15% pişirme hızı', '+30% pişirme hızı', '+45% pişirme hızı'],
+  },
+  {
+    id: 'sharp_knife',
+    name: 'Keskin Bıçak',
+    description: 'Doğrama daha kısa sürer.',
+    maxLevel: 3,
+    costs: [70, 160, 300],
+    effectLabels: ['+20% doğrama hızı', '+40% doğrama hızı', '+60% doğrama hızı'],
+  },
+  {
+    id: 'turbo_sink',
+    name: 'Turbo Lavabo',
+    description: 'Kirli tabaklar çabucak yıkanır.',
+    maxLevel: 3,
+    costs: [60, 140, 260],
+    effectLabels: ['+25% yıkama hızı', '+50% yıkama hızı', '+75% yıkama hızı'],
+  },
+  {
+    id: 'extra_time',
+    name: 'Ekstra Süre',
+    description: 'Her vardiya daha uzun sürer.',
+    maxLevel: 3,
+    costs: [90, 200, 350],
+    effectLabels: ['+10 sn vardiya', '+20 sn vardiya', '+30 sn vardiya'],
+  },
+  {
+    id: 'non_slip_shoes',
+    name: 'Kaymaz Ayakkabı',
+    description: 'Şefler mutfakta daha hızlı koşar.',
+    maxLevel: 3,
+    costs: [70, 160, 300],
+    effectLabels: ['+8% hareket hızı', '+16% hareket hızı', '+24% hareket hızı'],
+  },
+];
+
+export const UPGRADE_IDS: UpgradeId[] = UPGRADES.map((u) => u.id);
+
+export const PROGRESS_STORAGE_KEY = 'mutfak-coop-progress-v1';
+
+export interface UpgradeMultipliers {
+  stoveSpeed: number;
+  chopSpeed: number;
+  washSpeed: number;
+  moveSpeed: number;
+  /** Extra shift seconds. */
+  extraTime: number;
+}
+
+export function createDefaultUpgrades(): Record<UpgradeId, number> {
+  return { fast_stove: 0, sharp_knife: 0, turbo_sink: 0, extra_time: 0, non_slip_shoes: 0 };
+}
+
+export function createDefaultProgress(): PlayerProgress {
+  return {
+    coins: 0,
+    unlockedLevel: 1,
+    levelStars: {},
+    upgrades: createDefaultUpgrades(),
+    soundEnabled: true,
+  };
+}
+
+function clampLevel(n: unknown, max: number): number {
+  const v = typeof n === 'number' && Number.isFinite(n) ? Math.floor(n) : 0;
+  return Math.max(0, Math.min(max, v));
+}
+
+export function getUpgradeMultipliers(upgrades?: Partial<Record<UpgradeId, number>>): UpgradeMultipliers {
+  const lv = (id: UpgradeId) => clampLevel(upgrades?.[id], 3);
+  return {
+    stoveSpeed: 1 + 0.15 * lv('fast_stove'),
+    chopSpeed: 1 + 0.2 * lv('sharp_knife'),
+    washSpeed: 1 + 0.25 * lv('turbo_sink'),
+    moveSpeed: 1 + 0.08 * lv('non_slip_shoes'),
+    extraTime: 10 * lv('extra_time'),
+  };
+}
+
+export function getUpgradeCost(p: PlayerProgress, id: UpgradeId): number | null {
+  const def = UPGRADES.find((u) => u.id === id);
+  if (!def) return null;
+  const level = p.upgrades[id] ?? 0;
+  return level >= def.maxLevel ? null : def.costs[level];
+}
+
+export function canBuyUpgrade(p: PlayerProgress, id: UpgradeId): boolean {
+  const cost = getUpgradeCost(p, id);
+  return cost !== null && p.coins >= cost;
+}
+
+/** Buys the next level of an upgrade (mutates `p`). Returns true on success. */
+export function buyUpgrade(p: PlayerProgress, id: UpgradeId): boolean {
+  const cost = getUpgradeCost(p, id);
+  if (cost === null || p.coins < cost) return false;
+  p.coins -= cost;
+  p.upgrades[id] = (p.upgrades[id] ?? 0) + 1;
+  return true;
+}
+
+/**
+ * Applies a finished shift (mutates and returns `p`): adds coins, keeps the best star count
+ * for the level, and unlocks the next level when at least 1 star was earned.
+ */
+export function recordShiftResult(p: PlayerProgress, levelId: number, earnedCoins: number, stars: number): PlayerProgress {
+  p.coins += Math.max(0, Math.floor(earnedCoins));
+  const s = Math.max(0, Math.min(3, Math.floor(stars)));
+  p.levelStars[levelId] = Math.max(p.levelStars[levelId] ?? 0, s);
+  if (s >= 1) p.unlockedLevel = Math.max(p.unlockedLevel, Math.min(levelId + 1, LEVELS.length));
+  return p;
+}
+
+function getStorage(): Storage | null {
+  try {
+    const ls = (globalThis as { localStorage?: Storage }).localStorage;
+    return ls ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Sanitizes arbitrary parsed data into a valid PlayerProgress. */
+export function normalizeProgress(raw: unknown): PlayerProgress {
+  const d = createDefaultProgress();
+  if (!raw || typeof raw !== 'object') return d;
+  const r = raw as Partial<PlayerProgress>;
+  if (typeof r.coins === 'number' && Number.isFinite(r.coins)) d.coins = Math.max(0, Math.floor(r.coins));
+  if (typeof r.unlockedLevel === 'number') d.unlockedLevel = Math.max(1, Math.min(LEVELS.length, Math.floor(r.unlockedLevel)));
+  if (r.levelStars && typeof r.levelStars === 'object') {
+    for (const [k, v] of Object.entries(r.levelStars)) {
+      const id = Number(k);
+      if (Number.isFinite(id) && typeof v === 'number') d.levelStars[id] = Math.max(0, Math.min(3, Math.floor(v)));
+    }
+  }
+  if (r.upgrades && typeof r.upgrades === 'object') {
+    for (const u of UPGRADES) d.upgrades[u.id] = clampLevel((r.upgrades as Record<string, unknown>)[u.id], u.maxLevel);
+  }
+  if (typeof r.soundEnabled === 'boolean') d.soundEnabled = r.soundEnabled;
+  return d;
+}
+
+export function loadProgress(): PlayerProgress {
+  const ls = getStorage();
+  if (!ls) return createDefaultProgress();
+  try {
+    const txt = ls.getItem(PROGRESS_STORAGE_KEY);
+    return txt ? normalizeProgress(JSON.parse(txt)) : createDefaultProgress();
+  } catch {
+    return createDefaultProgress();
+  }
+}
+
+export function saveProgress(p: PlayerProgress): boolean {
+  const ls = getStorage();
+  if (!ls) return false;
+  try {
+    ls.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(p));
+    return true;
+  } catch {
+    return false;
+  }
+}

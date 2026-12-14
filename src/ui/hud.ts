@@ -1,36 +1,17 @@
-import './styles.css';
-import type { GameEvent, GameState, IngredientType, OrderState, PrepState, RecipeId, StationState } from '../types/game';
-import { ICONS, getIngredientIcon, getRecipeIcon } from './icons';
+﻿import './styles.css';
+import type { GameEvent, GameState, LevelDefinition, OrderState, PlayerProgress, StationState, UpgradeDefinition, UpgradeId } from '../types/game';
+import { ICONS } from './icons';
+import { RECIPE_VIEWS, buildMenuScreen, buildShopScreen, buildSummaryScreen } from './screens';
 
 type Projector = (x: number, y: number, z: number) => { x: number; y: number; visible: boolean };
 
-interface HudCallbacks {
-  onStart: () => void;
+export interface HUDCallbacks {
+  onStartLevel: (levelId: number) => void;
   onRestart: () => void;
+  onBuyUpgrade: (id: UpgradeId) => void;
+  onToggleSound: () => void;
+  onBackToMenu: () => void;
 }
-
-interface RecipeView {
-  name: string;
-  steps: { ing: IngredientType; prep: PrepState; label: string }[];
-}
-
-const RECIPES: Record<RecipeId, RecipeView> = {
-  salad: {
-    name: 'Taze Salata',
-    steps: [
-      { ing: 'lettuce', prep: 'chopped', label: 'Marul doğra' },
-      { ing: 'tomato', prep: 'chopped', label: 'Domates doğra' },
-    ],
-  },
-  burger: {
-    name: 'Klasik Burger',
-    steps: [
-      { ing: 'bun', prep: 'raw', label: 'Ekmek' },
-      { ing: 'meat', prep: 'cooked', label: 'Köfte pişir' },
-      { ing: 'lettuce', prep: 'chopped', label: 'Marul doğra' },
-    ],
-  },
-};
 
 interface StationOverlay {
   el: HTMLDivElement;
@@ -60,7 +41,11 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, html = '
 export class GameHUD {
   private hudRoot: HTMLElement;
   private overlayRoot: HTMLElement;
-  private callbacks: HudCallbacks;
+  private callbacks: HUDCallbacks;
+  private levelEl: HTMLDivElement;
+  private soundBtn: HTMLButtonElement;
+  private soundOn: boolean | null = null;
+  private lastLevelId = -1;
 
   private ordersEl: HTMLDivElement;
   private worldEl: HTMLDivElement;
@@ -86,7 +71,7 @@ export class GameHUD {
   private rotateDismissed = false;
   private onResize = (): void => this.checkRotate();
 
-  constructor(hudRoot: HTMLElement, overlayRoot: HTMLElement, callbacks: HudCallbacks) {
+  constructor(hudRoot: HTMLElement, overlayRoot: HTMLElement, callbacks: HUDCallbacks) {
     this.hudRoot = hudRoot;
     this.overlayRoot = overlayRoot;
     this.callbacks = callbacks;
@@ -96,6 +81,9 @@ export class GameHUD {
       <div class="hud-orders"></div>
       <div class="hud-topright">
         <div class="hud-row">
+          <div class="pill level-pill">Sv. 1</div>
+          <button type="button" class="icon-btn hud-sound" aria-label="Ses"><i class="ico"></i></button>
+          <button type="button" class="icon-btn hud-menu" aria-label="Menü"><i class="ico">${ICONS.back}</i></button>
           <div class="pill clock-pill"><i class="ico">${ICONS.clock}</i><span class="clock-time">0:00</span></div>
           <div class="pill score-pill"><i class="ico">${ICONS.coin}</i><span class="score-val">0</span><span class="tips-wrap"><i class="ico sm">${ICONS.star}</i><span class="tips-val">0</span></span></div>
         </div>
@@ -117,6 +105,10 @@ export class GameHUD {
     this.comboVal = q('.combo-val');
     this.fpsEl = q('.fps-badge');
     this.rotatePill = q('.rotate-pill');
+    this.levelEl = q('.level-pill');
+    this.soundBtn = q('.hud-sound');
+    this.soundBtn.addEventListener('click', () => this.callbacks.onToggleSound());
+    q<HTMLButtonElement>('.hud-menu').addEventListener('click', () => this.callbacks.onBackToMenu());
     (this.rotatePill.querySelector('.rotate-x') as HTMLButtonElement).addEventListener('click', () => {
       this.rotateDismissed = true;
       this.checkRotate();
@@ -130,12 +122,36 @@ export class GameHUD {
     this.rotatePill.classList.toggle('hidden', !portrait || this.rotateDismissed);
   }
 
-  update(state: GameState, project: Projector, fps: number): void {
+  update(
+    state: GameState,
+    progress: PlayerProgress,
+    levels: LevelDefinition[],
+    upgrades: UpgradeDefinition[],
+    project: Projector,
+    fps: number,
+  ): void {
+    this.progressRef = progress;
+    this.levelsRef = levels;
+    this.upgradesRef = upgrades;
+    this.lastState = state;
     if (state.phase !== this.phase) {
       this.phase = state.phase;
-      this.renderOverlay(state);
+      this.mode = 'main';
       this.hudRoot.classList.toggle('hud-hidden', state.phase === 'menu');
     }
+    if (state.levelId !== this.lastLevelId) {
+      this.lastLevelId = state.levelId;
+      this.levelEl.textContent = `Sv. ${state.levelId}`;
+    }
+    if (!this.selectionInit && levels.length > 0) {
+      this.selectionInit = true;
+      this.selectedLevel = Math.min(progress.unlockedLevel, levels.length);
+    }
+    if (this.soundOn !== progress.soundEnabled) {
+      this.soundOn = progress.soundEnabled;
+      (this.soundBtn.firstElementChild as HTMLElement).innerHTML = progress.soundEnabled ? ICONS.soundOn : ICONS.soundOff;
+    }
+    this.renderOverlay(state);
     const rf = Math.round(fps);
     if (rf !== this.lastFps) {
       this.lastFps = rf;
@@ -161,12 +177,12 @@ export class GameHUD {
       this.ordersEl.innerHTML = '';
       this.orderEls.clear();
       for (const o of orders) {
-        const r = RECIPES[o.recipeId];
-        const badges = r.steps.map((s) => `<span class="badge" title="${s.label}">${getIngredientIcon(s.ing, s.prep)}</span>`).join('');
+        const r = RECIPE_VIEWS[o.recipeId];
+        const badges = r.steps.map((s) => `<span class="badge" title="${s.label}">${s.icon}</span>`).join('');
         const root = el(
           'div',
           'ticket',
-          `<div class="ticket-pin"></div><div class="ticket-head"><span class="ticket-dish">${getRecipeIcon(o.recipeId)}</span><span class="ticket-name">${r.name}</span></div><div class="ticket-badges">${badges}</div><div class="patience"><div class="patience-fill"></div></div>`,
+          `<div class="ticket-pin"></div><div class="ticket-head"><span class="ticket-dish">${ICONS[o.recipeId]}</span><span class="ticket-name">${r.name}</span></div><div class="ticket-badges">${badges}</div><div class="patience"><div class="patience-fill"></div></div>`,
         );
         this.ordersEl.appendChild(root);
         this.orderEls.set(o.id, { root, fill: root.querySelector('.patience-fill') as HTMLDivElement });
@@ -253,46 +269,85 @@ export class GameHUD {
     this.firstUpdate = false;
   }
 
+  private levelsRef: LevelDefinition[] = [];
+  private upgradesRef: UpgradeDefinition[] = [];
+  private progressRef: PlayerProgress | null = null;
+
+  private overlaySig = '';
+
   private renderOverlay(state: GameState): void {
-    this.overlayRoot.innerHTML = '';
-    if (state.phase === 'playing') {
+    const progress = this.progressRef;
+    if (state.phase === 'playing' || !progress) {
+      this.overlayRoot.innerHTML = '';
       this.overlayRoot.classList.remove('active');
+      this.overlaySig = '';
       return;
     }
+    const upg = progress.upgrades;
+    const sig = [
+      state.phase,
+      this.mode,
+      this.selectedLevel,
+      progress.coins,
+      progress.unlockedLevel,
+      progress.soundEnabled ? 1 : 0,
+      JSON.stringify(progress.levelStars),
+      JSON.stringify(upg),
+      state.phase === 'ended' ? `${state.levelId}:${state.score}:${state.tips}:${state.earnedStars}` : '',
+      this.levelsRef.length,
+    ].join('|');
+    if (sig === this.overlaySig) return;
+    this.overlaySig = sig;
+    this.overlayRoot.innerHTML = '';
     this.overlayRoot.classList.add('active');
-    if (state.phase === 'menu') {
-      const cards = (['salad', 'burger'] as RecipeId[])
-        .map((id) => {
-          const r = RECIPES[id];
-          const steps = r.steps
-            .map((s, i) => `${i > 0 ? '<span class="plus">+</span>' : ''}<div class="step"><span class="step-ico">${getIngredientIcon(s.ing, s.prep)}</span><span class="step-label">${s.label}</span></div>`)
-            .join('');
-          return `<div class="recipe-card"><div class="recipe-dish">${getRecipeIcon(id)}</div><div class="recipe-name">${r.name}</div><div class="recipe-steps">${steps}</div><div class="recipe-end"><i class="ico sm">${ICONS.plate}</i> Tabakla <i class="ico sm">${ICONS.bell}</i> Servis</div></div>`;
-        })
-        .join('');
-      const card = el(
-        'div',
-        'menu-card',
-        `<div class="menu-title"><i class="ico chef">${ICONS.chef}</i><h1>Mutfak Co-op</h1></div><p class="menu-sub">Birlikte pişir, servis et, vardiyayı kurtar!</p><div class="recipe-row">${cards}</div><button type="button" class="big-btn start-btn"><i class="ico">${ICONS.play}</i><span>Mutfağı Aç</span></button><p class="menu-hint">Hareket: WASD / Ok tuşları &bull; Eylem: Boşluk / E</p>`,
-      );
-      (card.querySelector('.start-btn') as HTMLButtonElement).addEventListener('click', () => this.callbacks.onStart());
-      this.overlayRoot.appendChild(card);
+    let node: HTMLElement;
+    if (this.mode === 'shop') {
+      node = buildShopScreen({
+        progress,
+        upgrades: this.upgradesRef,
+        onBuy: (id) => this.callbacks.onBuyUpgrade(id),
+        onBack: () => this.setMode('main'),
+      });
+    } else if (state.phase === 'menu') {
+      node = buildMenuScreen({
+        levels: this.levelsRef,
+        progress,
+        selected: this.selectedLevel,
+        onSelect: (id) => {
+          this.selectedLevel = id;
+          this.forceOverlay();
+        },
+        onPlay: (id) => this.callbacks.onStartLevel(id),
+        onShop: () => this.setMode('shop'),
+        onToggleSound: () => this.callbacks.onToggleSound(),
+      });
     } else {
-      const card = el(
-        'div',
-        'menu-card summary',
-        `<div class="menu-title"><i class="ico chef">${ICONS.chef}</i><h1>Vardiya Bitti!</h1></div>
-        <div class="sum-grid">
-          <div class="sum-item"><i class="ico">${ICONS.coin}</i><b>${Math.round(state.score)}</b><span>Puan</span></div>
-          <div class="sum-item"><i class="ico">${ICONS.star}</i><b>${Math.round(state.tips)}</b><span>Bahşiş</span></div>
-          <div class="sum-item ok"><i class="ico">${ICONS.bell}</i><b>${state.ordersCompleted}</b><span>Tamamlanan Sipariş</span></div>
-          <div class="sum-item bad"><i class="ico">${ICONS.warning}</i><b>${state.ordersFailed}</b><span>Kaçırılan Sipariş</span></div>
-        </div>
-        <button type="button" class="big-btn restart-btn"><i class="ico">${ICONS.replay}</i><span>Tekrar Oyna</span></button>`,
-      );
-      (card.querySelector('.restart-btn') as HTMLButtonElement).addEventListener('click', () => this.callbacks.onRestart());
-      this.overlayRoot.appendChild(card);
+      const hasNext = this.levelsRef.some((l) => l.id === state.levelId + 1);
+      node = buildSummaryScreen({
+        state,
+        hasNext,
+        onNext: () => this.callbacks.onStartLevel(state.levelId + 1),
+        onRestart: () => this.callbacks.onRestart(),
+        onShop: () => this.setMode('shop'),
+        onMenu: () => this.callbacks.onBackToMenu(),
+      });
     }
+    this.overlayRoot.appendChild(node);
+  }
+
+  private mode: 'main' | 'shop' = 'main';
+  private selectedLevel = 1;
+  private selectionInit = false;
+  private lastState: GameState | null = null;
+
+  private setMode(m: 'main' | 'shop'): void {
+    this.mode = m;
+    this.forceOverlay();
+  }
+
+  private forceOverlay(): void {
+    this.overlaySig = '';
+    if (this.lastState) this.renderOverlay(this.lastState);
   }
 
   dispose(): void {

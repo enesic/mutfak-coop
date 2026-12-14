@@ -1,4 +1,4 @@
-import type { ActionContext, IngredientType, PrepState, RecipeId } from '../types/game';
+import type { ActionContext, IngredientType, PrepState, RecipeId, UpgradeId } from '../types/game';
 
 const O = '#3a2a1d';
 
@@ -26,9 +26,16 @@ const MEAT = (prep: PrepState): string => {
 const BUN = (): string =>
   `<g stroke="${O}" stroke-width="2.5"><path d="M6 24C6 12 14 6 24 6s18 6 18 18z" fill="#f2a93b"/><rect x="6" y="28" width="36" height="9" rx="4.5" fill="#f7c76c"/><path d="M6 24h36v2H6z" fill="#e4912a"/><g fill="#fff3cf" stroke="none"><ellipse cx="17" cy="14" rx="2" ry="1.2"/><ellipse cx="26" cy="11" rx="2" ry="1.2"/><ellipse cx="32" cy="17" rx="2" ry="1.2"/></g></g>`;
 
+const CHEESE = (chopped: boolean): string =>
+  chopped
+    ? `<g stroke="${O}" stroke-width="2.5"><rect x="6" y="20" width="16" height="16" rx="2" fill="#ffd23f"/><rect x="26" y="12" width="16" height="16" rx="2" fill="#ffc21a"/><rect x="24" y="30" width="14" height="10" rx="2" fill="#ffd96a"/></g>`
+    : `<g stroke="${O}" stroke-width="2.5"><path d="M4 34L36 10l8 8v18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" fill="#ffd23f"/><path d="M4 34h40" fill="none"/><circle cx="16" cy="34" r="2" fill="#e0a916" stroke="none"/><circle cx="32" cy="26" r="3" fill="#e0a916" stroke="none"/></g>`;
+
 export function getIngredientIcon(type: IngredientType, prep: PrepState = 'raw'): string {
   const chopped = prep === 'chopped';
   switch (type) {
+    case 'cheese':
+      return svg(CHEESE(chopped));
     case 'lettuce':
       return svg(LETTUCE(chopped));
     case 'tomato':
@@ -49,8 +56,52 @@ const SALAD = `${PLATE(false)}<g stroke="${O}" stroke-width="2"><path d="M12 26c
 
 const BURGER = `<g stroke="${O}" stroke-width="2.5"><rect x="6" y="36" width="36" height="6" rx="3" fill="#f7c76c"/><path d="M8 33c4 3 8-3 12 0s8-3 12 0 6-2 8 0v3H8z" fill="#7ed957"/><rect x="7" y="27" width="34" height="7" rx="3.5" fill="#8a4a2b"/><path d="M6 25C6 13 14 7 24 7s18 6 18 18z" fill="#f2a93b"/><g fill="#fff3cf" stroke="none"><ellipse cx="17" cy="15" rx="2" ry="1.2"/><ellipse cx="26" cy="12" rx="2" ry="1.2"/><ellipse cx="32" cy="18" rx="2" ry="1.2"/></g></g>`;
 
+const SOUP = `<g stroke="${O}" stroke-width="2.5"><path d="M18 8c-3 3 3 5 0 8M26 6c-3 3 3 5 0 8M34 8c-3 3 3 5 0 8" fill="none" stroke="#c9c3b8"/><path d="M4 22h40c0 12-8 20-20 20S4 34 4 22z" fill="#ffffff"/><ellipse cx="24" cy="22" rx="20" ry="4.5" fill="#e8412f"/><path d="M20 21l3-2 2 3zM29 22l3-1 1 3z" fill="#4cae3a" stroke="none"/></g>`;
+
+const CHEESEBURGER = `<g stroke="${O}" stroke-width="2.5"><rect x="6" y="37" width="36" height="6" rx="3" fill="#f7c76c"/><rect x="7" y="30" width="34" height="7" rx="3.5" fill="#8a4a2b"/><path d="M6 30h36l-4 6-4-3-4 6-4-6-4 3-4-3-4 4z" fill="#ffd23f"/><path d="M9 27c5 3 9-2 15 0s9-2 15 0v4H9z" fill="#ff4b3a"/><path d="M6 26C6 14 14 8 24 8s18 6 18 18z" fill="#f2a93b"/><g fill="#fff3cf" stroke="none"><ellipse cx="17" cy="16" rx="2" ry="1.2"/><ellipse cx="26" cy="13" rx="2" ry="1.2"/><ellipse cx="32" cy="19" rx="2" ry="1.2"/></g></g>`;
+
+const POT = `<g stroke="${O}" stroke-width="2.5"><rect x="2" y="16" width="8" height="5" rx="2.5" fill="#6b7785"/><rect x="38" y="16" width="8" height="5" rx="2.5" fill="#6b7785"/><path d="M8 14h32v20a8 8 0 0 1-8 8H16a8 8 0 0 1-8-8z" fill="#8a97a6"/><rect x="6" y="10" width="36" height="6" rx="3" fill="#b4bfcb"/><path d="M14 24v10" stroke="#d6dde5" stroke-width="3" fill="none"/></g>`;
+
 export function getRecipeIcon(recipeId: RecipeId): string {
-  return svg(recipeId === 'salad' ? SALAD : BURGER);
+  switch (recipeId) {
+    case 'salad':
+      return svg(SALAD);
+    case 'burger':
+      return svg(BURGER);
+    case 'soup':
+      return svg(SOUP);
+    case 'cheeseburger':
+      return svg(CHEESEBURGER);
+  }
+}
+
+const SOUND_ON = `<g stroke="${O}" stroke-width="2.5"><path d="M5 18h8l10-8v28l-10-8H5z" fill="#ffd23f"/><path d="M30 17c3 4 3 10 0 14M36 11c6 7 6 19 0 26" fill="none"/></g>`;
+const SOUND_OFF = `<g stroke="${O}" stroke-width="2.5"><path d="M5 18h8l10-8v28l-10-8H5z" fill="#c9c3b8"/><path d="M31 18l12 12M43 18L31 30" fill="none" stroke="#d94a3d" stroke-width="4"/></g>`;
+const SHOP = `<g stroke="${O}" stroke-width="2.5"><path d="M6 18l3-10h30l3 10z" fill="#e8412f"/><path d="M6 18c0 5 6 5 6 0 0 5 6 5 6 0 0 5 6 5 6 0 0 5 6 5 6 0 0 5 6 5 6 0z" fill="#fffdf7"/><rect x="9" y="24" width="30" height="18" fill="#d6a76a"/><rect x="20" y="29" width="9" height="13" fill="#8a5a33"/></g>`;
+const LOCK = `<g stroke="${O}" stroke-width="2.5"><path d="M15 21v-6a9 9 0 0 1 18 0v6" fill="none" stroke-width="4"/><rect x="9" y="21" width="30" height="21" rx="4" fill="#b4bfcb"/><circle cx="24" cy="30" r="3" fill="${O}"/><path d="M24 31v5" fill="none"/></g>`;
+const STAR_EMPTY = `<g stroke="${O}" stroke-width="2.5"><path d="M24 4l6 13 14 2-10 10 3 14-13-7-13 7 3-14L4 19l14-2z" fill="#d9cfbb" opacity=".75"/></g>`;
+const BACK = `<g stroke="${O}" stroke-width="2.5"><path d="M26 8L10 24l16 16v-9h12V17H26z" fill="#ffffff"/></g>`;
+const NEXT = `<g stroke="${O}" stroke-width="2.5"><path d="M22 8l16 16-16 16v-9H10V17h12z" fill="#ffffff"/></g>`;
+
+const UPG_STOVE = `<g stroke="${O}" stroke-width="2.5"><path d="M24 4c2 7 12 10 12 22a12 12 0 0 1-24 0c0-5 2-8 5-10 0 3 2 5 4 5 0-7 0-12 3-17z" fill="#ff8a1f"/><path d="M24 22c1 3 5 5 5 9a5 5 0 0 1-10 0c0-3 3-5 5-9z" fill="#ffd23f"/><path d="M36 40V30M32 34l4-5 4 5" fill="none" stroke="#2f9a2c" stroke-width="3.5"/></g>`;
+const UPG_KNIFE = `<g stroke="${O}" stroke-width="2.5"><path d="M6 40L32 10c3 5 3 12-1 18L14 42z" fill="#dfe6ee"/><path d="M38 4l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#ffd23f"/></g>`;
+const UPG_SINK = `<g stroke="${O}" stroke-width="2.5"><path d="M20 4C13 15 8 21 8 28a12 12 0 0 0 24 0c0-7-5-13-12-24z" fill="#4cc9f0"/><path d="M38 20l-8 12h7l-3 12 12-16h-8z" fill="#ffd23f"/></g>`;
+const UPG_TIME = `<g stroke="${O}" stroke-width="2.5"><circle cx="22" cy="26" r="16" fill="#fffdf7"/><path d="M22 26V15M22 26l7 3" fill="none" stroke-width="3"/><circle cx="38" cy="10" r="8" fill="#4cc84a"/><path d="M38 6v8M34 10h8" fill="none" stroke="#fff" stroke-width="3"/></g>`;
+const UPG_SHOE = `<g stroke="${O}" stroke-width="2.5"><path d="M6 14h14v10c4 2 10 3 16 6 5 2 8 4 8 8H6z" fill="#2ec4b6"/><rect x="6" y="36" width="38" height="6" rx="3" fill="#fffdf7"/><path d="M24 28l4-3M18 24l4-3" fill="none"/></g>`;
+
+export function getUpgradeIcon(id: UpgradeId): string {
+  switch (id) {
+    case 'fast_stove':
+      return svg(UPG_STOVE);
+    case 'sharp_knife':
+      return svg(UPG_KNIFE);
+    case 'turbo_sink':
+      return svg(UPG_SINK);
+    case 'extra_time':
+      return svg(UPG_TIME);
+    case 'non_slip_shoes':
+      return svg(UPG_SHOE);
+  }
 }
 
 export function getPlateIcon(dirty: boolean): string {
@@ -92,6 +143,17 @@ export const ICONS = {
   dirtyPlate: svg(PLATE(true)),
   salad: svg(SALAD),
   burger: svg(BURGER),
+  soup: svg(SOUP),
+  cheeseburger: svg(CHEESEBURGER),
+  pot: svg(POT),
+  soundOn: svg(SOUND_ON),
+  soundOff: svg(SOUND_OFF),
+  shop: svg(SHOP),
+  lock: svg(LOCK),
+  starEmpty: svg(STAR_EMPTY),
+  starFilled: svg(STAR),
+  back: svg(BACK),
+  next: svg(NEXT),
 } as const;
 
 export function getActionIcon(ctx: ActionContext): string {

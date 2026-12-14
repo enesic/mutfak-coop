@@ -3,6 +3,7 @@ import type {
   IngredientType,
   ItemState,
   PlateIngredient,
+  PotItem,
   PrepState,
 } from '../types/game';
 import type { RenderAssets } from './materialPool';
@@ -17,6 +18,9 @@ export function getItemVisualKey(item: ItemState | null): string {
   if (item.kind === 'ingredient') {
     return `ing:${item.ingredient}:${item.prep}`;
   }
+  if (item.kind === 'pot') {
+    return `pot:${item.ingredient}:${item.count}/${item.maxCount}:${item.prep}`;
+  }
   const contentsKey = item.contents
     .map((c) => `${c.ingredient}-${c.prep}`)
     .sort()
@@ -26,12 +30,13 @@ export function getItemVisualKey(item: ItemState | null): string {
 
 export function createSmokePuffs(
   assets: RenderAssets,
-  count = 4
+  count = 4,
+  material: THREE.Material = assets.smoke
 ): { group: THREE.Group; puffs: THREE.Mesh[] } {
   const group = new THREE.Group();
   const puffs: THREE.Mesh[] = [];
   for (let i = 0; i < count; i++) {
-    const puff = new THREE.Mesh(assets.smokeCube, assets.smoke);
+    const puff = new THREE.Mesh(assets.smokeCube, material);
     group.add(puff);
     puffs.push(puff);
   }
@@ -308,6 +313,51 @@ function buildBunMesh(prep: PrepState, assets: RenderAssets): THREE.Group {
   return g;
 }
 
+function buildCheeseMesh(prep: PrepState, assets: RenderAssets): THREE.Group {
+  if (prep === 'burnt') return buildBurntLump(assets);
+  const g = new THREE.Group();
+
+  if (prep === 'raw') {
+    // Bright yellow triangular cheese wedge
+    const wedge = new THREE.Mesh(assets.cheeseWedge, assets.cheeseRaw);
+    wedge.rotation.y = 0.35;
+    g.add(wedge);
+
+    // Subtle golden Swiss dimples on top
+    const dimples: [number, number, number][] = [
+      [-0.05, 0.132, 0.02],
+      [0.03, 0.132, 0.06],
+      [-0.08, 0.132, -0.05],
+    ];
+    for (const [dx, dy, dz] of dimples) {
+      const hole = new THREE.Mesh(assets.unitCylinder12, assets.cheeseRind);
+      hole.scale.set(0.048, 0.01, 0.048);
+      hole.position.set(dx, dy, dz);
+      g.add(hole);
+    }
+    return g;
+  }
+
+  // Chopped (or cooked fallback): neatly stacked & fanned yellow cheese squares
+  const slices: [number, number, number, number][] = [
+    [-0.04, 0.018, 0.03, 0.18],
+    [0.04, 0.04, -0.02, -0.22],
+    [0.0, 0.062, 0.01, 0.48],
+  ];
+  for (let i = 0; i < slices.length; i++) {
+    const [sx, sy, sz, ry] = slices[i];
+    const slice = new THREE.Mesh(
+      assets.unitBox,
+      i === 1 ? assets.cheeseMelted : assets.cheeseRaw
+    );
+    slice.scale.set(0.22, 0.024, 0.22);
+    slice.position.set(sx, sy, sz);
+    slice.rotation.y = ry;
+    g.add(slice);
+  }
+  return g;
+}
+
 function buildIngredientMesh(
   ingredient: IngredientType,
   prep: PrepState,
@@ -322,7 +372,106 @@ function buildIngredientMesh(
       return buildMeatMesh(prep, assets);
     case 'bun':
       return buildBunMesh(prep, assets);
+    case 'cheese':
+      return buildCheeseMesh(prep, assets);
   }
+}
+
+function buildPotVisual(pot: PotItem, assets: RenderAssets): ItemVisual {
+  const group = new THREE.Group();
+
+  // Dark steel pot cylinder
+  const body = new THREE.Mesh(assets.unitCylinder16, assets.potBody);
+  body.scale.set(0.44, 0.25, 0.44);
+  body.position.y = 0.13;
+  group.add(body);
+
+  // Thin bright metal upper rim
+  const rim = new THREE.Mesh(assets.unitCylinder16, assets.potRim);
+  rim.scale.set(0.47, 0.03, 0.47);
+  rim.position.y = 0.252;
+  group.add(rim);
+
+  // Dark recessed interior cavity
+  const inner = new THREE.Mesh(assets.unitCylinder16, assets.potInner);
+  inner.scale.set(0.39, 0.024, 0.39);
+  inner.position.y = 0.256;
+  group.add(inner);
+
+  // Two side handles
+  for (const side of [-1, 1]) {
+    const handleBar = new THREE.Mesh(assets.unitBox, assets.potRim);
+    handleBar.scale.set(0.08, 0.03, 0.14);
+    handleBar.position.set(side * 0.25, 0.21, 0);
+    group.add(handleBar);
+  }
+
+  let smokePuffs: THREE.Mesh[] = [];
+
+  // Pot contents (rising red tomato/soup level for count 1..3)
+  if (pot.count > 0) {
+    const ratio = Math.min(1, pot.count / Math.max(1, pot.maxCount));
+    const liquidTopY = 0.12 + ratio * 0.135;
+
+    if (pot.prep === 'burnt') {
+      const charSurface = new THREE.Mesh(assets.unitCylinder16, assets.burnt);
+      charSurface.scale.set(0.38, 0.04, 0.38);
+      charSurface.position.y = liquidTopY;
+      group.add(charSurface);
+
+      const lump = new THREE.Mesh(assets.unitBox, assets.burntCrust);
+      lump.scale.set(0.16, 0.04, 0.15);
+      lump.position.set(0.03, liquidTopY + 0.02, -0.02);
+      lump.rotation.y = 0.5;
+      group.add(lump);
+
+      const smoke = createSmokePuffs(assets, 4, assets.smoke);
+      group.add(smoke.group);
+      smokePuffs = smoke.puffs;
+    } else if (pot.prep === 'cooked') {
+      // Rich glossy tomato soup + white steam cubes
+      const soup = new THREE.Mesh(assets.unitCylinder16, assets.soupCooked);
+      soup.scale.set(0.385, 0.04, 0.385);
+      soup.position.y = 0.252;
+      group.add(soup);
+
+      const swirl = new THREE.Mesh(assets.unitCylinder12, assets.tomatoInner);
+      swirl.scale.set(0.14, 0.01, 0.14);
+      swirl.position.set(-0.04, 0.273, 0.03);
+      group.add(swirl);
+
+      const steam = createSmokePuffs(assets, 4, assets.steam);
+      group.add(steam.group);
+      smokePuffs = steam.puffs;
+    } else {
+      // Raw chopped tomatoes inside pot (visible fill height + count chunks)
+      const base = new THREE.Mesh(assets.unitCylinder16, assets.soupRaw);
+      base.scale.set(0.375, 0.035, 0.375);
+      base.position.y = liquidTopY;
+      group.add(base);
+
+      const chunkCoords: [number, number][] = [
+        [-0.07, 0.05],
+        [0.07, 0.04],
+        [0.0, -0.07],
+      ];
+      const shownChunks = Math.min(pot.count, chunkCoords.length);
+      for (let i = 0; i < shownChunks; i++) {
+        const [cx, cz] = chunkCoords[i];
+        const chunk = new THREE.Mesh(assets.unitCylinder12, assets.tomatoChopped);
+        chunk.scale.set(0.13, 0.026, 0.13);
+        chunk.position.set(cx, liquidTopY + 0.022, cz);
+        group.add(chunk);
+
+        const seed = new THREE.Mesh(assets.unitCylinder12, assets.tomatoInner);
+        seed.scale.set(0.08, 0.028, 0.08);
+        seed.position.set(cx, liquidTopY + 0.024, cz);
+        group.add(seed);
+      }
+    }
+  }
+
+  return { group, smokePuffs };
 }
 
 function buildPlatedBurger(
@@ -335,6 +484,7 @@ function buildPlatedBurger(
   const hasBun = contents.some((c) => c.ingredient === 'bun');
   const lettuce = contents.find((c) => c.ingredient === 'lettuce');
   const meat = contents.find((c) => c.ingredient === 'meat');
+  const cheese = contents.find((c) => c.ingredient === 'cheese');
   const tomato = contents.find((c) => c.ingredient === 'tomato');
   const bun = contents.find((c) => c.ingredient === 'bun');
 
@@ -379,12 +529,25 @@ function buildPlatedBurger(
     curY += 0.068;
   }
 
+  if (cheese) {
+    // Golden melted cheese slice rotated 45 deg so corners peek out cleanly
+    const slice = new THREE.Mesh(
+      assets.unitBox,
+      cheese.prep === 'burnt' ? assets.burnt : assets.cheeseMelted
+    );
+    slice.scale.set(0.34, 0.024, 0.34);
+    slice.position.y = curY + 0.012;
+    slice.rotation.y = Math.PI * 0.25;
+    stack.add(slice);
+    curY += 0.024;
+  }
+
   if (tomato) {
     const slice = new THREE.Mesh(
       assets.unitCylinder12,
       tomato.prep === 'burnt' ? assets.burnt : assets.tomatoChopped
     );
-    slice.scale.set(0.29, 0.03, 0.29);
+    slice.scale.set(0.3, 0.03, 0.3);
     slice.position.y = curY + 0.015;
     stack.add(slice);
     curY += 0.03;
@@ -417,6 +580,49 @@ function buildPlatedBurger(
   }
 
   return stack;
+}
+
+function buildPlatedSoup(assets: RenderAssets, burnt: boolean): THREE.Group {
+  const bowlGroup = new THREE.Group();
+  const baseY = 0.042;
+
+  // White ceramic soup bowl resting on the plate
+  const bowl = new THREE.Mesh(assets.unitCylinder16, assets.soupBowl);
+  bowl.scale.set(0.38, 0.125, 0.38);
+  bowl.position.y = baseY + 0.062;
+  bowlGroup.add(bowl);
+
+  // Subtle decorative rim stripe
+  const band = new THREE.Mesh(assets.unitCylinder16, assets.soupBowlTrim);
+  band.scale.set(0.39, 0.02, 0.39);
+  band.position.y = baseY + 0.095;
+  bowlGroup.add(band);
+
+  // Vibrant red tomato soup surface
+  const soup = new THREE.Mesh(
+    assets.unitCylinder16,
+    burnt ? assets.burnt : assets.soupCooked
+  );
+  soup.scale.set(0.33, 0.024, 0.33);
+  soup.position.y = baseY + 0.122;
+  bowlGroup.add(soup);
+
+  if (!burnt) {
+    // Tiny fresh green basil/parsley leaves floating on top
+    const leaf1 = new THREE.Mesh(assets.unitBox, assets.soupGarnish);
+    leaf1.scale.set(0.075, 0.014, 0.04);
+    leaf1.position.set(-0.025, baseY + 0.138, 0.01);
+    leaf1.rotation.y = 0.55;
+    bowlGroup.add(leaf1);
+
+    const leaf2 = new THREE.Mesh(assets.unitBox, assets.soupGarnish);
+    leaf2.scale.set(0.06, 0.014, 0.036);
+    leaf2.position.set(0.03, baseY + 0.138, -0.02);
+    leaf2.rotation.y = -0.65;
+    bowlGroup.add(leaf2);
+  }
+
+  return bowlGroup;
 }
 
 function buildPlatedSalad(
@@ -460,8 +666,13 @@ export function createItemVisual(
   item: ItemState,
   assets: RenderAssets
 ): ItemVisual {
+  if (item.kind === 'pot') {
+    return buildPotVisual(item, assets);
+  }
+
   const group = new THREE.Group();
   let hasBurnt = false;
+  let hasSteam = false;
 
   if (item.kind === 'ingredient') {
     const mesh = buildIngredientMesh(item.ingredient, item.prep, assets);
@@ -474,8 +685,20 @@ export function createItemVisual(
     if (item.contents.length > 0) {
       hasBurnt = item.contents.some((c) => c.prep === 'burnt');
       const hasBun = item.contents.some((c) => c.ingredient === 'bun');
+      const isSoup =
+        item.matchedRecipeId === 'soup' ||
+        (item.contents.length === 1 &&
+          item.contents[0].ingredient === 'tomato' &&
+          item.contents[0].prep === 'cooked');
 
-      if (item.matchedRecipeId === 'burger' || hasBun) {
+      if (isSoup) {
+        group.add(buildPlatedSoup(assets, hasBurnt));
+        hasSteam = !hasBurnt;
+      } else if (
+        item.matchedRecipeId === 'burger' ||
+        item.matchedRecipeId === 'cheeseburger' ||
+        hasBun
+      ) {
         group.add(buildPlatedBurger(item.contents, assets));
       } else if (
         item.matchedRecipeId === 'salad' ||
@@ -485,7 +708,7 @@ export function createItemVisual(
       ) {
         group.add(buildPlatedSalad(item.contents, assets));
       } else {
-        // Generic clean arrangement for partial non-bun combos (e.g. cooked patty on plate)
+        // Generic clean arrangement for partial non-bun combos
         const count = item.contents.length;
         for (let i = 0; i < count; i++) {
           const entry = item.contents[i];
@@ -501,9 +724,13 @@ export function createItemVisual(
 
   let smokePuffs: THREE.Mesh[] = [];
   if (hasBurnt) {
-    const smoke = createSmokePuffs(assets, 4);
+    const smoke = createSmokePuffs(assets, 4, assets.smoke);
     group.add(smoke.group);
     smokePuffs = smoke.puffs;
+  } else if (hasSteam) {
+    const steam = createSmokePuffs(assets, 3, assets.steam);
+    group.add(steam.group);
+    smokePuffs = steam.puffs;
   }
 
   return { group, smokePuffs };

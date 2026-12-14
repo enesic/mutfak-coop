@@ -4,6 +4,7 @@ import type {
   ItemState,
   PlateIngredient,
   PlateItem,
+  PotItem,
   PrepState,
   RecipeDefinition,
   RecipeId,
@@ -31,17 +32,45 @@ export const RECIPES: Record<RecipeId, RecipeDefinition> = {
     reward: 65,
     timeLimit: 70,
   },
+  soup: {
+    id: 'soup',
+    name: 'Domates Çorbası',
+    ingredients: [{ ingredient: 'tomato', prep: 'cooked' }],
+    reward: 60,
+    timeLimit: 68,
+    usesPot: true,
+  },
+  cheeseburger: {
+    id: 'cheeseburger',
+    name: 'Peynirli Burger',
+    ingredients: [
+      { ingredient: 'bun', prep: 'raw' },
+      { ingredient: 'meat', prep: 'cooked' },
+      { ingredient: 'cheese', prep: 'chopped' },
+      { ingredient: 'tomato', prep: 'chopped' },
+    ],
+    reward: 85,
+    timeLimit: 80,
+  },
 };
 
-export const RECIPE_IDS: RecipeId[] = ['salad', 'burger'];
+export const RECIPE_IDS: RecipeId[] = ['salad', 'burger', 'soup', 'cheeseburger'];
 
-/** The only prep state in which each ingredient may be put on a plate. */
+/** The prep state in which each ingredient may be put on a plate by hand. */
 export const PLATE_READY_PREP: Record<IngredientType, PrepState> = {
   bun: 'raw',
   lettuce: 'chopped',
   tomato: 'chopped',
   meat: 'cooked',
+  cheese: 'chopped',
 };
+
+export const POT_CAPACITY = 3;
+
+/** Ingredients (crates) needed to cook a recipe. */
+export function ingredientsForRecipe(id: RecipeId): IngredientType[] {
+  return RECIPES[id].ingredients.map((i) => i.ingredient);
+}
 
 /** Returns the recipe whose ingredient set exactly equals `contents` (order independent). */
 export function matchRecipe(contents: PlateIngredient[]): RecipeId | undefined {
@@ -56,23 +85,31 @@ export function matchRecipe(contents: PlateIngredient[]): RecipeId | undefined {
   return undefined;
 }
 
-function isRecipeIngredient(ing: PlateIngredient): boolean {
-  return RECIPE_IDS.some((id) =>
-    RECIPES[id].ingredients.some((r) => r.ingredient === ing.ingredient && r.prep === ing.prep),
-  );
+/** True if every entry of `contents` is part of at least one hand-assembled recipe. */
+function fitsSomeRecipe(contents: PlateIngredient[]): boolean {
+  return RECIPE_IDS.some((id) => {
+    const r = RECIPES[id];
+    if (r.usesPot) return false;
+    return contents.every((c) => r.ingredients.some((x) => x.ingredient === c.ingredient && x.prep === c.prep));
+  });
 }
 
+/**
+ * Clean plates only, no burnt items, no duplicate ingredient types, only plate-ready prep
+ * (bun raw, lettuce/tomato/cheese chopped, meat cooked), and the result must still be on
+ * the way to some recipe (prevents unfinishable junk plates).
+ */
 export function canAddIngredientToPlate(plate: PlateItem, item: IngredientItem): boolean {
   if (plate.kind !== 'plate' || item.kind !== 'ingredient') return false;
   if (plate.dirty) return false;
   if (item.prep === 'burnt') return false;
   if (PLATE_READY_PREP[item.ingredient] !== item.prep) return false;
-  if (!isRecipeIngredient(item)) return false;
   if (plate.contents.some((c) => c.ingredient === item.ingredient)) return false;
-  return true;
+  if (plate.matchedRecipeId && RECIPES[plate.matchedRecipeId].usesPot) return false;
+  return fitsSomeRecipe([...plate.contents, { ingredient: item.ingredient, prep: item.prep }]);
 }
 
-/** Adds the ingredient to the plate (mutates) and refreshes `matchedRecipeId`. Returns false if not allowed. */
+/** Adds the ingredient to the plate (mutates) and refreshes `matchedRecipeId`. */
 export function addIngredientToPlate(plate: PlateItem, item: IngredientItem): boolean {
   if (!canAddIngredientToPlate(plate, item)) return false;
   plate.contents.push({ ingredient: item.ingredient, prep: item.prep });
@@ -85,10 +122,69 @@ export function canChop(item: ItemState | null | undefined): boolean {
     !!item &&
     item.kind === 'ingredient' &&
     item.prep === 'raw' &&
-    (item.ingredient === 'lettuce' || item.ingredient === 'tomato' || item.ingredient === 'meat')
+    (item.ingredient === 'lettuce' ||
+      item.ingredient === 'tomato' ||
+      item.ingredient === 'meat' ||
+      item.ingredient === 'cheese')
   );
 }
 
 export function canCook(item: ItemState | null | undefined): boolean {
   return !!item && item.kind === 'ingredient' && item.ingredient === 'meat' && item.prep === 'chopped';
+}
+
+// ---------------------------------------------------------------------------
+// Pot (tomato soup)
+// ---------------------------------------------------------------------------
+export function createPot(): PotItem {
+  return { kind: 'pot', ingredient: 'tomato', count: 0, maxCount: POT_CAPACITY, prep: 'raw' };
+}
+
+export function canAddToPot(pot: PotItem, item: ItemState | null | undefined): boolean {
+  return (
+    pot.kind === 'pot' &&
+    pot.prep === 'raw' &&
+    pot.count < pot.maxCount &&
+    !!item &&
+    item.kind === 'ingredient' &&
+    item.ingredient === 'tomato' &&
+    item.prep === 'chopped'
+  );
+}
+
+export function addToPot(pot: PotItem, item: ItemState): boolean {
+  if (!canAddToPot(pot, item)) return false;
+  pot.count += 1;
+  return true;
+}
+
+export function canCookPot(pot: PotItem | null | undefined): boolean {
+  return !!pot && pot.kind === 'pot' && pot.prep === 'raw' && pot.count >= pot.maxCount;
+}
+
+export function canPourPotToPlate(pot: PotItem, plate: PlateItem): boolean {
+  return (
+    pot.kind === 'pot' &&
+    pot.prep === 'cooked' &&
+    pot.count >= pot.maxCount &&
+    plate.kind === 'plate' &&
+    !plate.dirty &&
+    plate.contents.length === 0
+  );
+}
+
+/** Fills the plate with soup and resets the pot to empty. */
+export function pourPotToPlate(pot: PotItem, plate: PlateItem): boolean {
+  if (!canPourPotToPlate(pot, plate)) return false;
+  plate.contents = [{ ingredient: 'tomato', prep: 'cooked' }];
+  plate.matchedRecipeId = 'soup';
+  pot.count = 0;
+  pot.prep = 'raw';
+  return true;
+}
+
+/** Empties a pot (trash). The pot itself is kept. */
+export function emptyPot(pot: PotItem): void {
+  pot.count = 0;
+  pot.prep = 'raw';
 }

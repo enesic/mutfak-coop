@@ -1,4 +1,14 @@
 import * as THREE from 'three';
+import type { FloorTheme } from '../types/game';
+
+export interface ThemePalette {
+  floorLight: THREE.MeshLambertMaterial;
+  floorDark: THREE.MeshLambertMaterial;
+  awningPrimary: THREE.MeshLambertMaterial;
+  awningSecondary: THREE.MeshLambertMaterial;
+  plinthTrim: THREE.MeshLambertMaterial;
+  backdropHex: number;
+}
 
 function createBlobShadowTexture(): THREE.CanvasTexture {
   const size = 64;
@@ -22,10 +32,28 @@ function createBlobShadowTexture(): THREE.CanvasTexture {
   return texture;
 }
 
+function createCheeseWedgeGeometry(): THREE.ExtrudeGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(-0.15, -0.12);
+  shape.lineTo(0.16, -0.12);
+  shape.lineTo(-0.15, 0.14);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.13,
+    bevelEnabled: false,
+  });
+  geo.rotateX(-Math.PI / 2);
+  geo.translate(0, 0.0, 0);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 export class RenderAssets {
   private readonly trackedGeometries: THREE.BufferGeometry[] = [];
   private readonly trackedMaterials: THREE.Material[] = [];
   private readonly trackedTextures: THREE.Texture[] = [];
+  private readonly themePalettes: Record<FloorTheme, ThemePalette>;
 
   // Shared Geometries
   public readonly unitBox: THREE.BoxGeometry;
@@ -36,6 +64,7 @@ export class RenderAssets {
   public readonly blobShadowPlane: THREE.PlaneGeometry;
   public readonly plateDisc: THREE.CylinderGeometry;
   public readonly plateInner: THREE.CylinderGeometry;
+  public readonly cheeseWedge: THREE.ExtrudeGeometry;
   public readonly smokeCube: THREE.BoxGeometry;
   public readonly bubbleSphere: THREE.SphereGeometry;
   public readonly highlightEdgeX: THREE.BoxGeometry;
@@ -75,6 +104,16 @@ export class RenderAssets {
   public readonly plateDirty: THREE.MeshLambertMaterial;
   public readonly plateStain: THREE.MeshLambertMaterial;
 
+  public readonly potBody: THREE.MeshLambertMaterial;
+  public readonly potInner: THREE.MeshLambertMaterial;
+  public readonly potRim: THREE.MeshLambertMaterial;
+  public readonly soupRaw: THREE.MeshLambertMaterial;
+  public readonly soupCooked: THREE.MeshLambertMaterial;
+  public readonly soupGarnish: THREE.MeshLambertMaterial;
+  public readonly soupBowl: THREE.MeshLambertMaterial;
+  public readonly soupBowlTrim: THREE.MeshLambertMaterial;
+  public readonly steam: THREE.MeshBasicMaterial;
+
   public readonly lettuceRaw: THREE.MeshLambertMaterial;
   public readonly lettuceChopped: THREE.MeshLambertMaterial;
   public readonly lettuceLight: THREE.MeshLambertMaterial;
@@ -90,6 +129,9 @@ export class RenderAssets {
   public readonly bunTop: THREE.MeshLambertMaterial;
   public readonly bunBottom: THREE.MeshLambertMaterial;
   public readonly bunSesame: THREE.MeshLambertMaterial;
+  public readonly cheeseRaw: THREE.MeshLambertMaterial;
+  public readonly cheeseRind: THREE.MeshLambertMaterial;
+  public readonly cheeseMelted: THREE.MeshLambertMaterial;
   public readonly burnt: THREE.MeshLambertMaterial;
   public readonly burntCrust: THREE.MeshLambertMaterial;
   public readonly smoke: THREE.MeshBasicMaterial;
@@ -120,6 +162,7 @@ export class RenderAssets {
 
     this.plateDisc = this.trackGeo(new THREE.CylinderGeometry(0.28, 0.22, 0.042, 16));
     this.plateInner = this.trackGeo(new THREE.CylinderGeometry(0.21, 0.19, 0.014, 14));
+    this.cheeseWedge = this.trackGeo(createCheeseWedgeGeometry());
     this.smokeCube = this.trackGeo(new THREE.BoxGeometry(0.085, 0.085, 0.085));
     this.bubbleSphere = this.trackGeo(new THREE.SphereGeometry(0.055, 8, 6));
 
@@ -130,7 +173,7 @@ export class RenderAssets {
     fillPlane.rotateX(-Math.PI / 2);
     this.highlightFill = this.trackGeo(fillPlane);
 
-    // Materials: Floor & Diorama Base
+    // Materials: Default Floor & Diorama Base
     this.floorLight = this.lambert(0xf5ead6);
     this.floorDark = this.lambert(0xe6d8be);
     this.plinthDark = this.lambert(0x423022);
@@ -178,6 +221,24 @@ export class RenderAssets {
     this.plateDirty = this.lambert(0xb8aa90);
     this.plateStain = this.lambert(0x6d4f32);
 
+    // Materials: Pot & Tomato Soup
+    this.potBody = this.lambert(0x3f4754);
+    this.potInner = this.lambert(0x272c34);
+    this.potRim = this.lambert(0xa6b2bf);
+    this.soupRaw = this.lambert(0xdf483a);
+    this.soupCooked = this.lambert(0xc92c1e);
+    this.soupGarnish = this.lambert(0x4bc746);
+    this.soupBowl = this.lambert(0xfaf7f0);
+    this.soupBowlTrim = this.lambert(0xd8d0c3);
+    this.steam = this.trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.54,
+        depthWrite: false,
+      })
+    );
+
     // Materials: Ingredients
     this.lettuceRaw = this.lambert(0x4eb844);
     this.lettuceChopped = this.lambert(0x69d152);
@@ -194,6 +255,9 @@ export class RenderAssets {
     this.bunTop = this.lambert(0xe39b40);
     this.bunBottom = this.lambert(0xefc580);
     this.bunSesame = this.lambert(0xfff6db);
+    this.cheeseRaw = this.lambert(0xffd23f);
+    this.cheeseRind = this.lambert(0xe5a222);
+    this.cheeseMelted = this.lambert(0xffbd2e);
     this.burnt = this.lambert(0x282320);
     this.burntCrust = this.lambert(0x3d3430);
     this.smoke = this.trackMat(
@@ -241,6 +305,54 @@ export class RenderAssets {
         depthWrite: false,
       })
     );
+
+    // 5 Warm PlateUp! Level Floor & Awning Themes
+    this.themePalettes = {
+      bistro: {
+        floorLight: this.floorLight,
+        floorDark: this.floorDark,
+        awningPrimary: this.awningRed,
+        awningSecondary: this.awningCream,
+        plinthTrim: this.plinthTrim,
+        backdropHex: 0x2b2118,
+      },
+      terracotta: {
+        floorLight: this.lambert(0xf7ebd9),
+        floorDark: this.lambert(0xd9926c),
+        awningPrimary: this.lambert(0xc85730),
+        awningSecondary: this.awningCream,
+        plinthTrim: this.lambert(0x7c462e),
+        backdropHex: 0x2e1f17,
+      },
+      diner: {
+        floorLight: this.lambert(0xf7f0e6),
+        floorDark: this.lambert(0xc25b58),
+        awningPrimary: this.lambert(0xa62b2d),
+        awningSecondary: this.awningCream,
+        plinthTrim: this.lambert(0x703431),
+        backdropHex: 0x291a1a,
+      },
+      sage: {
+        floorLight: this.lambert(0xf5f0e2),
+        floorDark: this.lambert(0xb5c9aa),
+        awningPrimary: this.lambert(0x528258),
+        awningSecondary: this.awningCream,
+        plinthTrim: this.lambert(0x4e6648),
+        backdropHex: 0x1e261e,
+      },
+      royal: {
+        floorLight: this.lambert(0xf6efe0),
+        floorDark: this.lambert(0x506485),
+        awningPrimary: this.lambert(0x2d416e),
+        awningSecondary: this.brassGold,
+        plinthTrim: this.lambert(0xa6823a),
+        backdropHex: 0x1b202c,
+      },
+    };
+  }
+
+  public getThemePalette(theme: FloorTheme): ThemePalette {
+    return this.themePalettes[theme] ?? this.themePalettes.bistro;
   }
 
   public createDynamicBurnerMaterial(): THREE.MeshLambertMaterial {
