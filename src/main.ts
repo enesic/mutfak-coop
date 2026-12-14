@@ -22,6 +22,7 @@ import {
   saveProgress
 } from './game/upgrades';
 import { RoomManager } from './net/roomManager';
+import { initMobileBridge, triggerHaptic } from './native/mobileBridge';
 import { KitchenSceneManager } from './render/sceneManager';
 import { InputController } from './ui/controls';
 import { GameHUD } from './ui/hud';
@@ -96,6 +97,7 @@ function bootstrap(): void {
   const sound = new SoundEngine(progress.soundEnabled);
   const room = new RoomManager();
   input.setVisible(false);
+  void initMobileBridge();
 
   let designLevelId = 1;
   let selectedDesignTile: { gx: number; gz: number } | null = null;
@@ -115,6 +117,7 @@ function bootstrap(): void {
     const remoteSfx = drainSfxQueue(state);
     for (const sfx of remoteSfx) {
       sound.play(sfx);
+      triggerHaptic(sfx);
     }
     if (prevPhase === 'playing' && state.phase === 'ended') {
       const earnedCoins = state.score + state.tips;
@@ -416,6 +419,7 @@ function bootstrap(): void {
       const sfxList = drainSfxQueue(state);
       for (const sfx of sfxList) {
         sound.play(sfx);
+        triggerHaptic(sfx);
       }
 
       if (state.phase !== lastPhase) {
