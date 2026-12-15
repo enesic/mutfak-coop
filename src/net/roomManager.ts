@@ -16,10 +16,13 @@ import type {
   CustomerState,
   GameState,
   ItemState,
+  MessState,
   NetworkInputPacket,
   PlateItem,
   PlayerInput,
   PlayerState,
+  RunCardId,
+  RunMainDish,
   RunState,
   SfxType,
   StationState,
@@ -202,6 +205,7 @@ export function hydrateGameState(raw: unknown): GameState {
     stations,
     orders: Array.isArray(s.orders) ? s.orders : [],
     customers: hydrateCustomers(s.customers),
+    messes: hydrateMesses(s.messes),
     pendingPlateReturns: Array.isArray(s.pendingPlateReturns) ? s.pendingPlateReturns : [],
     events: Array.isArray(s.events) ? s.events : [],
     sfxQueue: Array.isArray(s.sfxQueue) ? s.sfxQueue : [],
@@ -242,6 +246,42 @@ function hydrateCustomers(raw: unknown): CustomerState[] {
   return out;
 }
 
+function hydrateMesses(raw: unknown): MessState[] {
+  if (!raw || typeof raw !== 'object') return [];
+  const list = Array.isArray(raw) ? raw : Object.values(raw as Record<string, unknown>);
+  const out: MessState[] = [];
+  for (const entry of list) {
+    if (!entry || typeof entry !== 'object') continue;
+    const m = entry as Partial<MessState>;
+    if (typeof m.id !== 'string') continue;
+    const gx = typeof m.gx === 'number' && Number.isFinite(m.gx) ? Math.floor(m.gx) : 0;
+    const gz = typeof m.gz === 'number' && Number.isFinite(m.gz) ? Math.floor(m.gz) : 0;
+    const progress = typeof m.progress === 'number' && Number.isFinite(m.progress) ? m.progress : 0;
+    out.push({ id: m.id, gx, gz, progress });
+  }
+  return out;
+}
+
+const VALID_RUN_CARD_IDS = new Set<RunCardId>([
+  'rush_hour',
+  'impatient_guests',
+  'messy_eaters',
+  'generous_tips',
+  'side_salad',
+  'side_soup',
+  'fast_eaters',
+  'double_booking',
+]);
+
+function hydrateRunCardList(raw: unknown): RunCardId[] {
+  const list = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === 'object'
+      ? Object.values(raw as Record<string, unknown>)
+      : [];
+  return list.filter((c): c is RunCardId => typeof c === 'string' && VALID_RUN_CARD_IDS.has(c as RunCardId));
+}
+
 function hydrateBlueprintOffer(raw: unknown): BlueprintOffer | null {
   if (!raw || typeof raw !== 'object') return null;
   const o = raw as Partial<BlueprintOffer>;
@@ -272,12 +312,8 @@ function hydrateRunState(raw: unknown): RunState | undefined {
     if (bp) blueprints.push(bp);
   }
 
-  const rawCards = Array.isArray(r.activeCards)
-    ? r.activeCards
-    : r.activeCards && typeof r.activeCards === 'object'
-      ? Object.values(r.activeCards as Record<string, unknown>)
-      : [];
-  const activeCards = rawCards.filter((c): c is string => typeof c === 'string');
+  const activeCards = hydrateRunCardList(r.activeCards);
+  const pendingCards = hydrateRunCardList(r.pendingCards);
 
   return {
     active: Boolean(r.active),
@@ -295,6 +331,7 @@ function hydrateRunState(raw: unknown): RunState | undefined {
     rerollCost: num(r.rerollCost, 20),
     pendingPlacement: r.pendingPlacement ?? null,
     activeCards,
+    pendingCards,
   };
 }
 
@@ -318,10 +355,21 @@ type LocalMessage =
       targetId: string;
       hostName: string;
       selectedLevelId: number;
+      gameMode: 'classic' | 'roguelite';
+      runMainDish: RunMainDish;
+      runMaxHearts: 1 | 3;
       roomStatus: 'waiting' | 'ready' | 'playing';
     }
   | { kind: 'join_reject'; roomCode: string; senderId: string; targetId: string; reason: string }
   | { kind: 'level_changed'; roomCode: string; senderId: string; levelId: number }
+  | {
+      kind: 'config_changed';
+      roomCode: string;
+      senderId: string;
+      gameMode: 'classic' | 'roguelite';
+      runMainDish: RunMainDish;
+      runMaxHearts: 1 | 3;
+    }
   | { kind: 'match_start'; roomCode: string; senderId: string; levelId: number; seq: number; state: GameState }
   | { kind: 'state_sync'; roomCode: string; senderId: string; seq: number; state: GameState }
   | { kind: 'guest_input'; roomCode: string; senderId: string; packet: NetworkInputPacket }
@@ -330,6 +378,9 @@ type LocalMessage =
 interface FirebaseRoomMeta {
   hostName: string;
   selectedLevelId: number;
+  gameMode?: 'classic' | 'roguelite';
+  runMainDish?: RunMainDish;
+  runMaxHearts?: 1 | 3;
   status: 'waiting' | 'ready' | 'playing';
   createdAt: number;
 }
@@ -410,6 +461,9 @@ export class RoomManager {
       guestName: null,
       guestConnected: false,
       selectedLevelId: 1,
+      gameMode: 'roguelite',
+      runMainDish: 'steak',
+      runMaxHearts: 3,
       errorMessage: null,
     };
   }
@@ -455,6 +509,9 @@ export class RoomManager {
     this.resetSyncCounters();
 
     const safeName = hostName.trim() || 'Şef 1';
+    const gameMode = this.lobby.gameMode;
+    const runMainDish = this.lobby.runMainDish;
+    const runMaxHearts = this.lobby.runMaxHearts;
 
     if (this.transport === 'firebase') {
       const db = getFirebaseDatabase();
@@ -478,6 +535,9 @@ export class RoomManager {
         guestName: null,
         guestConnected: false,
         selectedLevelId: levelId,
+        gameMode,
+        runMainDish,
+        runMaxHearts,
         errorMessage: null,
       };
       this.emitChange();
@@ -495,6 +555,9 @@ export class RoomManager {
       const meta: FirebaseRoomMeta = {
         hostName: safeName,
         selectedLevelId: levelId,
+        gameMode,
+        runMainDish,
+        runMaxHearts,
         status: 'waiting',
         createdAt: this.now(),
       };
@@ -545,6 +608,9 @@ export class RoomManager {
         guestName: null,
         guestConnected: false,
         selectedLevelId: levelId,
+        gameMode,
+        runMainDish,
+        runMaxHearts,
         errorMessage: null,
       };
       this.emitChange();
@@ -563,6 +629,9 @@ export class RoomManager {
       guestName: null,
       guestConnected: false,
       selectedLevelId: levelId,
+      gameMode,
+      runMainDish,
+      runMaxHearts,
       errorMessage: null,
     };
     this.emitChange();
@@ -595,6 +664,9 @@ export class RoomManager {
       guestName: safeName,
       guestConnected: false,
       selectedLevelId: 1,
+      gameMode: 'roguelite',
+      runMainDish: 'steak',
+      runMaxHearts: 3,
       errorMessage: null,
     };
     this.emitChange();
@@ -660,6 +732,9 @@ export class RoomManager {
         guestName: safeName,
         guestConnected: true,
         selectedLevelId: roomVal.meta.selectedLevelId ?? 1,
+        gameMode: roomVal.meta.gameMode === 'classic' ? 'classic' : 'roguelite',
+        runMainDish: roomVal.meta.runMainDish ?? 'steak',
+        runMaxHearts: roomVal.meta.runMaxHearts === 1 ? 1 : 3,
         errorMessage: null,
       };
       this.emitChange();
@@ -675,6 +750,15 @@ export class RoomManager {
         }
         this.lobby.hostName = meta.hostName || 'Şef 1';
         this.lobby.selectedLevelId = meta.selectedLevelId ?? this.lobby.selectedLevelId;
+        if (meta.gameMode === 'classic' || meta.gameMode === 'roguelite') {
+          this.lobby.gameMode = meta.gameMode;
+        }
+        if (meta.runMainDish) {
+          this.lobby.runMainDish = meta.runMainDish;
+        }
+        if (meta.runMaxHearts === 1 || meta.runMaxHearts === 3) {
+          this.lobby.runMaxHearts = meta.runMaxHearts;
+        }
         this.lobby.status = meta.status === 'playing' ? 'playing' : 'ready';
         this.emitChange();
       });
@@ -740,6 +824,41 @@ export class RoomManager {
     }
   }
 
+  setCoopGameConfig(
+    patch: Partial<{ gameMode: 'classic' | 'roguelite'; runMainDish: RunMainDish; runMaxHearts: 1 | 3 }>,
+  ): void {
+    if (this.lobby.role === 'guest') return;
+    if (patch.gameMode === 'classic' || patch.gameMode === 'roguelite') {
+      this.lobby.gameMode = patch.gameMode;
+    }
+    if (patch.runMainDish !== undefined) {
+      this.lobby.runMainDish = patch.runMainDish;
+    }
+    if (patch.runMaxHearts === 1 || patch.runMaxHearts === 3) {
+      this.lobby.runMaxHearts = patch.runMaxHearts;
+    }
+    this.emitChange();
+
+    if (this.lobby.role !== 'host' || !this.lobby.roomCode) return;
+
+    if (this.transport === 'firebase' && this.db && this.activeRoomPath) {
+      update(ref(this.db, `${this.activeRoomPath}/meta`), {
+        gameMode: this.lobby.gameMode,
+        runMainDish: this.lobby.runMainDish,
+        runMaxHearts: this.lobby.runMaxHearts,
+      }).catch(() => {});
+    } else if (this.transport === 'local') {
+      this.postLocal({
+        kind: 'config_changed',
+        roomCode: this.lobby.roomCode,
+        senderId: this.clientId,
+        gameMode: this.lobby.gameMode,
+        runMainDish: this.lobby.runMainDish,
+        runMaxHearts: this.lobby.runMaxHearts,
+      });
+    }
+  }
+
   startMatch(initialState: GameState): void {
     if (this.lobby.role !== 'host' || !this.lobby.roomCode) return;
 
@@ -765,6 +884,9 @@ export class RoomManager {
       update(ref(this.db, `${this.activeRoomPath}/meta`), {
         status: 'playing',
         selectedLevelId: initialState.levelId,
+        gameMode: this.lobby.gameMode,
+        runMainDish: this.lobby.runMainDish,
+        runMaxHearts: this.lobby.runMaxHearts,
       }).catch(() => {});
     } else if (this.transport === 'local') {
       this.postLocal({
@@ -993,6 +1115,9 @@ export class RoomManager {
             targetId: msg.senderId,
             hostName: this.lobby.hostName,
             selectedLevelId: this.lobby.selectedLevelId,
+            gameMode: this.lobby.gameMode,
+            runMainDish: this.lobby.runMainDish,
+            runMaxHearts: this.lobby.runMaxHearts,
             roomStatus: this.lobby.status === 'playing' ? 'playing' : 'ready',
           });
 
@@ -1039,6 +1164,9 @@ export class RoomManager {
 
           this.lobby.hostName = msg.hostName || 'Şef 1';
           this.lobby.selectedLevelId = msg.selectedLevelId;
+          this.lobby.gameMode = msg.gameMode === 'classic' ? 'classic' : 'roguelite';
+          this.lobby.runMainDish = msg.runMainDish ?? 'steak';
+          this.lobby.runMaxHearts = msg.runMaxHearts === 1 ? 1 : 3;
           this.lobby.guestConnected = true;
           this.lobby.status = msg.roomStatus === 'playing' ? 'playing' : 'ready';
           this.lobby.errorMessage = null;
@@ -1066,6 +1194,13 @@ export class RoomManager {
         }
         case 'level_changed': {
           this.lobby.selectedLevelId = msg.levelId;
+          this.emitChange();
+          return;
+        }
+        case 'config_changed': {
+          this.lobby.gameMode = msg.gameMode === 'classic' ? 'classic' : 'roguelite';
+          this.lobby.runMainDish = msg.runMainDish ?? this.lobby.runMainDish;
+          this.lobby.runMaxHearts = msg.runMaxHearts === 1 ? 1 : 3;
           this.emitChange();
           return;
         }

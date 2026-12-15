@@ -20,6 +20,7 @@ import {
   stepSimulation
 } from './game/simulation';
 import {
+  applyRunCard,
   beginRunDay,
   buyBlueprint,
   buyCabinetBlueprint,
@@ -49,6 +50,7 @@ import type {
   GameState,
   PlayerInput,
   RestaurantCustomization,
+  RunCardId,
   RunMainDish,
   StationState,
   UpgradeId
@@ -290,10 +292,17 @@ function bootstrap(): void {
     },
     onStartCoopMatch: () => {
       const lobby = room.getState();
-      startCoopMatch(lobby.selectedLevelId);
+      if (lobby.gameMode === 'roguelite') {
+        startRunMode(lobby.runMainDish, lobby.runMaxHearts);
+      } else {
+        startCoopMatch(lobby.selectedLevelId);
+      }
     },
     onSelectCoopLevel: (levelId: number) => {
       room.setSelectedLevel(levelId);
+    },
+    onSetCoopConfig: (patch) => {
+      room.setCoopGameConfig(patch);
     },
     onUpdateCustomization: (patch: Partial<RestaurantCustomization>) => {
       sound.unlock();
@@ -470,6 +479,15 @@ function bootstrap(): void {
     onBuyCabinetBlueprint: () => {
       sound.unlock();
       if (buyCabinetBlueprint(state)) {
+        sound.play('serve_ok');
+        if (room.getState().role === 'host') room.publishState(state, []);
+      } else {
+        sound.play('serve_wrong');
+      }
+    },
+    onSelectRunCard: (cardId: RunCardId) => {
+      sound.unlock();
+      if (applyRunCard(state, cardId)) {
         sound.play('serve_ok');
         if (room.getState().role === 'host') room.publishState(state, []);
       } else {
@@ -749,6 +767,7 @@ function bootstrap(): void {
         (state.phase === 'playing' ||
           state.phase === 'ended' ||
           state.phase === 'prep' ||
+          state.phase === 'card_pick' ||
           state.phase === 'gameover' ||
           state.phase === 'franchise')
       ) {

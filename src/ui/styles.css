@@ -1706,3 +1706,272 @@ html, body, #app {
   .prep-reroll-btn { min-width: 58px; padding: 3px 7px; }
   .rbook-grid { grid-template-columns: repeat(4, 1fr); gap: 5px; }
 }
+
+/* ---------- Phase 6B: Mop CLEAN Action, Mess Bar, Card Pick, Co-op 15-Day Mode ---------- */
+.action-btn[data-ctx='CLEAN'] {
+  background: radial-gradient(circle at 35% 28%, #a8fbff, #12b8c9);
+  color: #fff;
+}
+.action-btn[data-ctx='CLEAN'] .action-label {
+  -webkit-text-stroke: 0.8px var(--espresso);
+  paint-order: stroke fill;
+}
+.world-bar[data-kind='clean'] {
+  border-color: #0e6f7c;
+}
+.world-bar[data-kind='clean'] .world-bar-fill {
+  background: linear-gradient(90deg, #14d9e6, #78f8ff);
+}
+
+/* Day 3/6/9/12 PlateUp! Card Pick Screen */
+.card-pick-screen {
+  max-width: min(94vw, 860px);
+  width: min(94vw, 860px);
+  gap: clamp(8px, 1.8vh, 16px);
+}
+.card-pick-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: clamp(10px, 2vw, 18px);
+  align-items: stretch;
+}
+.run-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: var(--cream);
+  border: 3.5px solid var(--espresso);
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 6px 0 var(--espresso), 0 12px 24px rgba(0, 0, 0, 0.25);
+  transition: transform 0.12s, box-shadow 0.12s;
+}
+.run-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 9px 0 var(--espresso), 0 16px 28px rgba(0, 0, 0, 0.3);
+}
+.run-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 12px;
+  font-size: clamp(12px, 1.8vw, 15px);
+  font-weight: 900;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: #fff;
+  -webkit-text-stroke: 0.7px var(--espresso);
+  paint-order: stroke fill;
+  border-bottom: 3px solid var(--espresso);
+}
+.run-card.menu .run-card-head {
+  background: linear-gradient(135deg, #ffd23f 0%, #f09d18 100%);
+}
+.run-card.rule .run-card-head {
+  background: linear-gradient(135deg, #4b3f99 0%, #b8294d 100%);
+}
+.run-card.menu {
+  background: linear-gradient(180deg, #fffdf4 0%, #fff4d2 100%);
+}
+.run-card.rule {
+  background: linear-gradient(180deg, #fdfbff 0%, #f5ecf6 100%);
+}
+.run-card-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(4px, 1.1vh, 8px);
+  padding: clamp(10px, 2vh, 18px) 14px clamp(6px, 1.4vh, 12px);
+  flex: 1;
+}
+.run-card-ico {
+  width: clamp(44px, 9vh, 66px);
+  height: clamp(44px, 9vh, 66px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--cream);
+  border: 3px solid var(--espresso);
+  border-radius: 16px;
+  padding: 6px;
+  box-shadow: 0 3px 0 var(--espresso);
+  box-sizing: border-box;
+}
+.run-card-title {
+  font-size: clamp(16px, 2.8vmin, 23px);
+  font-weight: 900;
+  line-height: 1.15;
+}
+.run-card-sub {
+  font-size: clamp(11px, 1.7vmin, 14px);
+  opacity: 0.8;
+  line-height: 1.2;
+}
+.run-card-badge {
+  display: inline-block;
+  font-size: clamp(11px, 1.7vmin, 13px);
+  font-weight: 900;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 2.5px solid var(--espresso);
+  margin-top: 2px;
+}
+.run-card.menu .run-card-badge {
+  background: #ffe89e;
+  color: #5c3a00;
+}
+.run-card.rule .run-card-badge {
+  background: #e9dcff;
+  color: #361b66;
+}
+.run-card-btn {
+  margin: 0 14px clamp(10px, 1.8vh, 14px);
+  font-size: clamp(14px, 2.5vmin, 19px);
+  padding: 6px 18px 6px 12px;
+}
+.run-card-btn .ico {
+  width: 22px;
+  height: 22px;
+}
+.card-pick-wait {
+  align-self: center;
+}
+
+/* Co-op Lobby 15-Day Mode Toggle & Config */
+.coop-mode-toggle {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+.coop-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-family: inherit;
+  font-weight: 900;
+  font-size: 13px;
+  color: var(--espresso);
+  background: #f6ecd7;
+  border: 2.5px solid var(--espresso);
+  border-radius: 999px;
+  padding: 5px 14px;
+  box-shadow: 0 3px 0 var(--espresso);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.coop-mode-btn.sel {
+  background: #fff3c4;
+  box-shadow: 0 3px 0 var(--espresso), 0 0 0 2.5px #ffb82e;
+}
+.coop-mode-btn.plateup.sel {
+  background: linear-gradient(135deg, #ffd23f 0%, #68b0ff 55%, #2b7de9 100%);
+  color: #fff;
+  -webkit-text-stroke: 0.7px var(--espresso);
+  paint-order: stroke fill;
+  box-shadow: 0 3px 0 var(--espresso), 0 0 0 2.5px #2b7de9;
+}
+.coop-run-cfg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.coop-dish-row {
+  display: flex;
+  gap: 5px;
+  flex-wrap: nowrap;
+  flex: 1 1 auto;
+  justify-content: center;
+}
+.coop-dish-pill {
+  flex: 1 1 0;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-family: inherit;
+  font-weight: 900;
+  font-size: 12px;
+  color: var(--espresso);
+  background: #f6ecd7;
+  border: 2.5px solid var(--espresso);
+  border-radius: 10px;
+  padding: 4px 6px;
+  box-shadow: 0 3px 0 var(--espresso);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.coop-dish-pill.sel {
+  background: #e3f1ff;
+  border-color: #1f5fb8;
+  box-shadow: 0 3px 0 #1f5fb8, 0 0 0 2.5px #ffd23f;
+}
+.coop-dish-ico {
+  width: 22px;
+  height: 22px;
+  display: inline-block;
+  flex: none;
+}
+.coop-heart-row {
+  display: flex;
+  gap: 5px;
+  flex: none;
+}
+.coop-heart-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-family: inherit;
+  font-weight: 900;
+  font-size: 12px;
+  color: var(--espresso);
+  background: #f6ecd7;
+  border: 2.5px solid var(--espresso);
+  border-radius: 10px;
+  padding: 4px 8px;
+  box-shadow: 0 3px 0 var(--espresso);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.coop-heart-pill.sel {
+  background: #fff3c4;
+  box-shadow: 0 3px 0 var(--espresso), 0 0 0 2.5px #2b7de9;
+}
+.coop-heart-pill.classic.sel {
+  background: #ffe3df;
+  box-shadow: 0 3px 0 var(--espresso), 0 0 0 2.5px #e0432f;
+}
+.guest-run-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.guest-sep {
+  opacity: 0.5;
+  font-weight: 900;
+}
+
+@media (max-height: 460px) {
+  .card-pick-screen { gap: 6px; }
+  .card-pick-grid { gap: 10px; }
+  .run-card-head { padding: 4px 10px; font-size: 11px; }
+  .run-card-body { padding: 6px 10px 4px; gap: 3px; }
+  .run-card-ico { width: 38px; height: 38px; padding: 4px; border-radius: 12px; }
+  .run-card-title { font-size: 15px; }
+  .run-card-sub { font-size: 10px; }
+  .run-card-badge { font-size: 10px; padding: 2px 9px; }
+  .run-card-btn { margin: 0 10px 7px; font-size: 13px; padding: 4px 14px 4px 10px; }
+  .run-card-btn .ico { width: 18px; height: 18px; }
+  .coop-mode-btn { font-size: 11px; padding: 3px 10px; }
+  .coop-run-cfg { gap: 5px; }
+  .coop-dish-pill { font-size: 10px; padding: 3px 4px; gap: 3px; }
+  .coop-dish-ico { width: 18px; height: 18px; }
+  .coop-heart-pill { font-size: 10px; padding: 3px 6px; }
+}

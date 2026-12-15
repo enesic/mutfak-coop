@@ -90,6 +90,7 @@ export class RenderAssets {
   public readonly highlightEdgeX: THREE.BoxGeometry;
   public readonly highlightEdgeZ: THREE.BoxGeometry;
   public readonly highlightFill: THREE.PlaneGeometry;
+  public readonly messDiscGeo: THREE.CircleGeometry;
 
   // Shared Materials
   public readonly floorLight: THREE.MeshLambertMaterial;
@@ -257,6 +258,9 @@ export class RenderAssets {
   public readonly highlightTint: THREE.MeshBasicMaterial;
   public readonly designSelectFrame: THREE.MeshBasicMaterial;
   public readonly designSelectTint: THREE.MeshBasicMaterial;
+  public readonly messPuddle: THREE.MeshLambertMaterial;
+  public readonly messHighlight: THREE.MeshLambertMaterial;
+  public readonly messCrumb: THREE.MeshLambertMaterial;
 
   constructor() {
     // Geometries
@@ -287,6 +291,10 @@ export class RenderAssets {
     const fillPlane = new THREE.PlaneGeometry(0.92, 0.92);
     fillPlane.rotateX(-Math.PI / 2);
     this.highlightFill = this.trackGeo(fillPlane);
+
+    const messDisc = new THREE.CircleGeometry(0.32, 12);
+    messDisc.rotateX(-Math.PI / 2);
+    this.messDiscGeo = this.trackGeo(messDisc);
 
     // Materials: Default Floor & Diorama Base
     this.floorLight = this.lambert(0xf5ead6);
@@ -584,6 +592,25 @@ export class RenderAssets {
         depthWrite: false,
       })
     );
+
+    // Floor Mess Puddle & Crumbs
+    this.messPuddle = this.trackMat(
+      new THREE.MeshLambertMaterial({
+        color: 0x7b4b24,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+      })
+    );
+    this.messHighlight = this.trackMat(
+      new THREE.MeshLambertMaterial({
+        color: 0xb07a44,
+        transparent: true,
+        opacity: 0.55,
+        depthWrite: false,
+      })
+    );
+    this.messCrumb = this.lambert(0xc89b62);
 
     // 4 Modular Counter Style Palettes
     this.counterPalettes = {

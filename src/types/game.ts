@@ -68,7 +68,8 @@ export type ActionContext =
   | 'TRASH'
   | 'PLATE'
   | 'TAKE_ORDER'
-  | 'CALL_CUSTOMER';
+  | 'CALL_CUSTOMER'
+  | 'CLEAN';
 
 export interface IngredientItem {
   kind: 'ingredient';
@@ -277,6 +278,31 @@ export interface BlueprintOffer {
 
 export type RunMainDish = 'steak' | 'salad' | 'burger' | 'pizza' | 'soup' | 'pie';
 
+export type RunCardId =
+  | 'rush_hour'
+  | 'impatient_guests'
+  | 'messy_eaters'
+  | 'generous_tips'
+  | 'side_salad'
+  | 'side_soup'
+  | 'fast_eaters'
+  | 'double_booking';
+
+export interface RunCardDefinition {
+  id: RunCardId;
+  title: string;
+  subtitle: string;
+  category: 'menu' | 'rule';
+  badge: string;
+}
+
+export interface MessState {
+  id: string;
+  gx: number;
+  gz: number;
+  progress: number; // 0..1 while being mopped
+}
+
 export interface RunState {
   active: boolean;
   day: number; // 1..15
@@ -292,7 +318,8 @@ export interface RunState {
   cabinetBlueprint: BlueprintOffer | null;
   rerollCost: number;
   pendingPlacement: BlueprintKind | null;
-  activeCards: string[];
+  activeCards: RunCardId[];
+  pendingCards: RunCardId[];
 }
 
 export interface GameState {
@@ -322,6 +349,7 @@ export interface GameState {
   stations: StationState[];
   orders: OrderState[];
   customers: CustomerState[];
+  messes: MessState[];
   pendingPlateReturns: PendingPlateReturn[];
   events: GameEvent[];
   sfxQueue: SfxType[];
@@ -351,6 +379,9 @@ export interface CoopLobbyState {
   guestName: string | null;
   guestConnected: boolean;
   selectedLevelId: number;
+  gameMode: 'classic' | 'roguelite';
+  runMainDish: RunMainDish;
+  runMaxHearts: 1 | 3;
   errorMessage: string | null;
 }
 

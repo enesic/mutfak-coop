@@ -5,6 +5,7 @@ import type {
   GameState,
   IngredientItem,
   ItemState,
+  MessState,
   OrderState,
   PlateItem,
   PlayerInput,
@@ -12,6 +13,7 @@ import type {
   PotItem,
   RecipeId,
   RestaurantCustomization,
+  RunCardId,
   SfxType,
   StationDirection,
   StationState,
@@ -45,7 +47,12 @@ import {
   pourPotToPlate,
   recipeSatisfiesOrder,
 } from './recipes';
-import { RUN_INITIAL_REROLL_COST, generateBlueprintOffers } from './roguelite';
+import {
+  RUN_INITIAL_REROLL_COST,
+  generateBlueprintOffers,
+  generateCardChoices,
+  getEffectiveDayCustomerCount,
+} from './roguelite';
 import {
   UPGRADES,
   createDefaultUpgrades,
@@ -69,6 +76,8 @@ export const STEAK_STAGE_TIME = 2.6;
 export const POT_COOK_TIME = 5.0;
 export const BURN_TIME = 6.0;
 export const BOOKING_DESK_BONUS = 15;
+export const MESS_SLOW_MULT = 0.55;
+export const MESS_CLEAN_TIME = 1.1;
 export const MIXER_CHOP_TIME = 2.0;
 export const DISHWASHER_WASH_TIME = 2.2;
 export const CONVEYOR_TIME = 0.85;
@@ -205,6 +214,14 @@ export function recipeForOrderIndex(index: number, allowedRecipes: RecipeId[] = 
   return pool[hash32(index) % pool.length];
 }
 
+function hasRunCard(state: GameState | undefined, cardId: RunCardId): boolean {
+  return Boolean(state?.run?.active && state.run.activeCards.includes(cardId));
+}
+
+function getEffectiveReward(state: GameState, baseReward: number): number {
+  return hasRunCard(state, 'generous_tips') ? Math.round(baseReward * 1.25) : baseReward;
+}
+
 function spawnOrder(state: GameState): OrderState {
   const index = state.ordersCompleted + state.ordersFailed + state.orders.length;
   const recipe = RECIPES[recipeForOrderIndex(index, state.allowedRecipes)];
@@ -213,7 +230,7 @@ function spawnOrder(state: GameState): OrderState {
     recipeId: recipe.id,
     timeLeft: recipe.timeLimit,
     maxTime: recipe.timeLimit,
-    reward: recipe.reward,
+    reward: getEffectiveReward(state, recipe.reward),
   };
   state.orders.push(order);
   return order;
@@ -278,6 +295,7 @@ export function createInitialState(
     stations: makeStationsFromLayout(activeLayout, level.allowedRecipes.includes('soup')),
     orders: [],
     customers: [],
+    messes: [],
     pendingPlateReturns: [],
     events: [],
     sfxQueue: [],
@@ -466,10 +484,38 @@ function isSurface(type: StationType): boolean {
   );
 }
 
+function findTargetMess(state: GameState, p: PlayerState): MessState | undefined {
+  if (p.carrying || !state.messes || state.messes.length === 0) return undefined;
+  const pgx = Math.floor(p.x);
+  const pgz = Math.floor(p.z);
+  const under = state.messes.find((m) => m.gx === pgx && m.gz === pgz);
+  if (under) return under;
+
+  const fx = Math.sin(p.rotY);
+  const fz = Math.cos(p.rotY);
+  let best: MessState | undefined;
+  let bestScore = Infinity;
+  for (const m of state.messes) {
+    if (Math.abs(m.gx - pgx) > 1 || Math.abs(m.gz - pgz) > 1) continue;
+    const vx = m.gx + 0.5 - p.x;
+    const vz = m.gz + 0.5 - p.z;
+    const dist = Math.hypot(vx, vz);
+    if (dist > INTERACT_RANGE || dist < 1e-6) continue;
+    const dot = (vx * fx + vz * fz) / dist;
+    if (dot < FACING_MIN_DOT) continue;
+    const score = dist - 0.6 * dot;
+    if (score < bestScore) {
+      bestScore = score;
+      best = m;
+    }
+  }
+  return best;
+}
+
 // ---------------------------------------------------------------------------
 // Action context
 // ---------------------------------------------------------------------------
-export function computeActionContext(
+function computeStationActionContext(
   player: PlayerState,
   s: StationState | undefined,
   state?: GameState,
@@ -555,6 +601,19 @@ export function computeActionContext(
   return 'NONE';
 }
 
+export function computeActionContext(
+  player: PlayerState,
+  s: StationState | undefined,
+  state?: GameState,
+): ActionContext {
+  const stationCtx = computeStationActionContext(player, s, state);
+  if (stationCtx !== 'NONE' && stationCtx !== 'CALL_CUSTOMER') return stationCtx;
+  if (!player.carrying && state && findTargetMess(state, player)) {
+    return 'CLEAN';
+  }
+  return stationCtx;
+}
+
 function findTargetStation(state: GameState, p: PlayerState): StationState | undefined {
   const fx = Math.sin(p.rotY);
   const fz = Math.cos(p.rotY);
@@ -613,7 +672,10 @@ function servePlate(state: GameState, p: PlayerState, s: StationState): void {
 function awardOrder(state: GameState, order: OrderState): number {
   const speedTip = Math.round(order.reward * 0.3 * Math.max(0, order.timeLeft / order.maxTime));
   const comboTip = Math.min(state.combo, 5) * 3;
-  const tip = speedTip + comboTip;
+  let tipMult = 1;
+  if (hasRunCard(state, 'rush_hour')) tipMult += 0.25;
+  if (hasRunCard(state, 'impatient_guests')) tipMult += 0.3;
+  const tip = tipMult > 1 ? Math.round((speedTip + comboTip) * tipMult) : speedTip + comboTip;
   state.combo += 1;
   state.ordersCompleted += 1;
   state.score += order.reward + tip;
@@ -645,7 +707,7 @@ function serveAtTable(state: GameState, p: PlayerState, table: StationState): vo
           recipeId: recipe.id,
           timeLeft: customer.patience,
           maxTime: customer.maxPatience,
-          reward: recipe.reward,
+          reward: getEffectiveReward(state, recipe.reward),
         };
   if (orderIdx >= 0) state.orders.splice(orderIdx, 1);
   const tip = awardOrder(state, order);
@@ -677,7 +739,7 @@ function performAction(state: GameState, p: PlayerState, s: StationState, ctx: A
         recipeId: customer.recipeId,
         timeLeft: customer.patience,
         maxTime: customer.maxPatience,
-        reward: recipe.reward,
+        reward: getEffectiveReward(state, recipe.reward),
         customerId: customer.id,
         tableStationId: customer.tableStationId,
       });
@@ -693,9 +755,10 @@ function performAction(state: GameState, p: PlayerState, s: StationState, ctx: A
       const table = free[hash32(idx * 31 + 7 + state.run.day * 13) % free.length];
       spawnCustomer(state, table, idx);
       state.run.customersSpawned += 1;
-      state.run.runCoins += BOOKING_DESK_BONUS;
-      state.score += BOOKING_DESK_BONUS;
-      pushEvent(state, 'order_served', '+15 Erken Çağrı!', s);
+      const bonus = hasRunCard(state, 'double_booking') ? BOOKING_DESK_BONUS * 2 : BOOKING_DESK_BONUS;
+      state.run.runCoins += bonus;
+      state.score += bonus;
+      pushEvent(state, 'order_served', `+${bonus} Erken Çağrı!`, s);
       pushSfx(state, 'serve_ok');
       return;
     }
@@ -813,34 +876,45 @@ function performHeldWork(
   chopSpeed: number,
   washSpeed: number,
 ): boolean {
-  if (!s || p.carrying || !s.item) return false;
-  if (s.type === 'cutting_board' && canChop(s.item)) {
-    if (!s.isActive) {
-      s.isActive = true;
-      const prev = s.progress;
-      s.progress += (dt * chopSpeed) / CHOP_TIME;
-      if (s.progress >= 1) {
-        (s.item as IngredientItem).prep = 'chopped';
-        s.progress = 0;
-        pushSfx(state, 'chop');
-      } else if (crossedAnyMark(prev, s.progress, CHOP_SFX_MARKS)) {
-        pushSfx(state, 'chop');
+  if (p.carrying) return false;
+  if (s && s.item) {
+    if (s.type === 'cutting_board' && canChop(s.item)) {
+      if (!s.isActive) {
+        s.isActive = true;
+        const prev = s.progress;
+        s.progress += (dt * chopSpeed) / CHOP_TIME;
+        if (s.progress >= 1) {
+          (s.item as IngredientItem).prep = 'chopped';
+          s.progress = 0;
+          pushSfx(state, 'chop');
+        } else if (crossedAnyMark(prev, s.progress, CHOP_SFX_MARKS)) {
+          pushSfx(state, 'chop');
+        }
       }
+      return true;
     }
-    return true;
-  }
-  if (s.type === 'sink' && isDirtyPlate(s.item)) {
-    if (!s.isActive) {
-      s.isActive = true;
-      s.progress += (dt * washSpeed) / WASH_TIME;
-      if (s.progress >= 1) {
-        s.item = null;
-        s.progress = 0;
-        const rack = state.stations.find((t) => t.type === 'plate_rack');
-        if (rack) rack.plateCount += 1;
-        pushEvent(state, 'plate_washed', 'Tabak yıkandı!', s);
-        pushSfx(state, 'wash_done');
+    if (s.type === 'sink' && isDirtyPlate(s.item)) {
+      if (!s.isActive) {
+        s.isActive = true;
+        s.progress += (dt * washSpeed) / WASH_TIME;
+        if (s.progress >= 1) {
+          s.item = null;
+          s.progress = 0;
+          const rack = state.stations.find((t) => t.type === 'plate_rack');
+          if (rack) rack.plateCount += 1;
+          pushEvent(state, 'plate_washed', 'Tabak yıkandı!', s);
+          pushSfx(state, 'wash_done');
+        }
       }
+      return true;
+    }
+  }
+  const mess = findTargetMess(state, p);
+  if (mess) {
+    mess.progress += (dt * washSpeed) / MESS_CLEAN_TIME;
+    if (mess.progress >= 1) {
+      state.messes = state.messes.filter((m) => m.id !== mess.id);
+      pushSfx(state, 'wash_done');
     }
     return true;
   }
@@ -933,6 +1007,11 @@ function movePlayer(state: GameState, p: PlayerState, input: PlayerInput, dt: nu
   let mz = Number.isFinite(input.moveZ) ? input.moveZ : 0;
   const len = Math.hypot(mx, mz);
 
+  const pgx = Math.floor(p.x);
+  const pgz = Math.floor(p.z);
+  const onMess = Boolean(state.messes?.some((m) => m.gx === pgx && m.gz === pgz));
+  const effectiveSpeedMult = onMess ? speedMult * MESS_SLOW_MULT : speedMult;
+
   if (dashTimer > 0) {
     let dx: number;
     let dz: number;
@@ -945,7 +1024,7 @@ function movePlayer(state: GameState, p: PlayerState, input: PlayerInput, dt: nu
       dz = Math.cos(p.rotY);
     }
     p.isMoving = true;
-    const speed = PLAYER_SPEED * speedMult * DASH_SPEED_MULT;
+    const speed = PLAYER_SPEED * effectiveSpeedMult * DASH_SPEED_MULT;
     const dist = speed * dt;
     const steps = Math.max(1, Math.ceil(dist / (PLAYER_RADIUS * 0.5)));
     for (let i = 0; i < steps; i++) {
@@ -968,7 +1047,7 @@ function movePlayer(state: GameState, p: PlayerState, input: PlayerInput, dt: nu
   }
   p.isMoving = true;
   p.rotY = Math.atan2(mx, mz);
-  const speed = PLAYER_SPEED * speedMult;
+  const speed = PLAYER_SPEED * effectiveSpeedMult;
   const dist = speed * dt;
   const steps = Math.max(1, Math.ceil(dist / (PLAYER_RADIUS * 0.5)));
   for (let i = 0; i < steps; i++) {
@@ -989,12 +1068,13 @@ function stepStove(state: GameState, s: StationState, dt: number, stoveSpeed: nu
     return;
   }
   const isSafety = s.type === 'safety_hob';
+  const cookTimeMult = hasRunCard(state, 'generous_tips') ? 1.15 : 1;
 
   // Case 1: Bare ingredients (burger patty, multi-stage steak, pizza dough, meat pie)
   if (it.kind === 'ingredient') {
     if (canCook(it)) {
       const isSteakStage = getNextSteakStage(it) !== null;
-      const duration = isSteakStage ? STEAK_STAGE_TIME : COOK_TIME;
+      const duration = (isSteakStage ? STEAK_STAGE_TIME : COOK_TIME) * cookTimeMult;
       s.isActive = true;
       s.isWarning = false;
       s.progress += (dt * stoveSpeed) / duration;
@@ -1060,7 +1140,7 @@ function stepStove(state: GameState, s: StationState, dt: number, stoveSpeed: nu
   if (it.kind === 'pot') {
     if (canCookPot(it)) {
       s.isActive = true;
-      s.progress += (dt * stoveSpeed) / POT_COOK_TIME;
+      s.progress += (dt * stoveSpeed) / (POT_COOK_TIME * cookTimeMult);
       if (s.progress >= 1) {
         s.progress = 1;
         it.prep = 'cooked';
@@ -1262,6 +1342,10 @@ export function getFreeTables(state: GameState): StationState[] {
 function spawnCustomer(state: GameState, table: StationState, index: number): CustomerState {
   const door = getDoor(state);
   const recipe = RECIPES[recipeForOrderIndex(index, state.allowedRecipes)];
+  let patienceMult = 1;
+  if (hasRunCard(state, 'impatient_guests')) patienceMult *= 0.8;
+  if (hasRunCard(state, 'fast_eaters')) patienceMult *= 0.85;
+  const maxPatience = recipe.timeLimit * patienceMult;
   const customer: CustomerState = {
     id: `cust_${index}`,
     colorIndex: hash32(index * 7 + 3) % CUSTOMER_COLOR_COUNT,
@@ -1271,8 +1355,8 @@ function spawnCustomer(state: GameState, table: StationState, index: number): Cu
     z: door.z,
     rotY: 0,
     recipeId: recipe.id,
-    patience: recipe.timeLimit,
-    maxPatience: recipe.timeLimit,
+    patience: maxPatience,
+    maxPatience,
     eatProgress: 0,
   };
   state.customers.push(customer);
@@ -1353,7 +1437,10 @@ function stepCustomers(state: GameState, dt: number): void {
   // Spawn: first customer at CUSTOMER_FIRST_SPAWN, then one every CUSTOMER_SPAWN_INTERVAL
   // whenever a clean, unassigned table is free (spawns are never more than the free tables).
   if (state.elapsedTime >= CUSTOMER_FIRST_SPAWN) {
-    const allowed = 1 + Math.floor((state.elapsedTime - CUSTOMER_FIRST_SPAWN) / CUSTOMER_SPAWN_INTERVAL);
+    const spawnInterval = hasRunCard(state, 'rush_hour')
+      ? CUSTOMER_SPAWN_INTERVAL * 0.72
+      : CUSTOMER_SPAWN_INTERVAL;
+    const allowed = 1 + Math.floor((state.elapsedTime - CUSTOMER_FIRST_SPAWN) / spawnInterval);
     const doorBusy = state.customers.some(
       (c) => c.phase === 'entering' && Math.hypot(c.x - door.x, c.z - door.z) < 0.9,
     );
@@ -1398,7 +1485,7 @@ function stepCustomers(state: GameState, dt: number): void {
               recipeId: c.recipeId,
               timeLeft: c.patience,
               maxTime: c.maxPatience,
-              reward: recipe.reward,
+              reward: getEffectiveReward(state, recipe.reward),
               customerId: c.id,
               tableStationId: c.tableStationId,
             });
@@ -1422,11 +1509,30 @@ function stepCustomers(state: GameState, dt: number): void {
       }
       case 'eating': {
         c.rotY = 0;
-        c.eatProgress = Math.min(1, c.eatProgress + dt / CUSTOMER_EAT_TIME);
+        const eatSpeedMult = hasRunCard(state, 'fast_eaters') ? 2.0 : 1.0;
+        c.eatProgress = Math.min(1, c.eatProgress + (dt * eatSpeedMult) / CUSTOMER_EAT_TIME);
         if (c.eatProgress >= 1) {
           if (table) {
             table.item = newPlate(true);
             resetStationWork(table);
+            if (
+              state.run?.active &&
+              (hasRunCard(state, 'messy_eaters') ||
+                (state.run.day >= 2 && state.run.customersServed > 0 && state.run.customersServed % 3 === 0))
+            ) {
+              const mx = table.gx;
+              const mz = table.gz + 1;
+              const tile = getStation(state, mx, mz);
+              const alreadyMess = state.messes.some((m) => m.gx === mx && m.gz === mz);
+              if (tile && isWalkableType(tile.type) && !alreadyMess) {
+                state.messes.push({
+                  id: `mess_${mx}_${mz}_${Math.round(state.elapsedTime * 1000)}`,
+                  gx: mx,
+                  gz: mz,
+                  progress: 0,
+                });
+              }
+            }
           }
           c.phase = 'leaving';
         }
@@ -1535,13 +1641,22 @@ export function stepSimulation(state: GameState, dt: number, inputs: Record<stri
         state.players[id].isWorking = false;
         state.players[id].dashTimer = 0;
       }
-      if (state.run.day >= state.run.maxDays) {
+      const completedDay = state.run.day;
+      if (completedDay >= state.run.maxDays) {
         state.phase = 'franchise';
+      } else if (completedDay === 3 || completedDay === 6 || completedDay === 9 || completedDay === 12) {
+        state.run.day += 1;
+        state.run.rerollCost = RUN_INITIAL_REROLL_COST;
+        state.run.pendingPlacement = null;
+        state.run.pendingCards = generateCardChoices(state.run, completedDay * 17 + state.ordersCompleted);
+        state.phase = 'card_pick';
       } else {
         state.run.day += 1;
         state.run.rerollCost = RUN_INITIAL_REROLL_COST;
         state.run.pendingPlacement = null;
+        state.run.pendingCards = [];
         state.run.blueprints = generateBlueprintOffers(state.run.day, 0);
+        state.run.customersTotal = getEffectiveDayCustomerCount(state.run);
         state.phase = 'prep';
       }
     }

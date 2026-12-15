@@ -7,10 +7,12 @@ import type {
   CustomerState,
   GameState,
   LevelDefinition,
+  MessState,
   OrderState,
   PlayerProgress,
   RecipeId,
   RestaurantCustomization,
+  RunCardId,
   RunMainDish,
   StationState,
   UpgradeDefinition,
@@ -19,6 +21,7 @@ import type {
 import { ICONS, getRecipeIcon } from './icons';
 import {
   RECIPE_VIEWS,
+  buildCardPickScreen,
   buildCoopScreen,
   buildDesignerScreen,
   buildMenuScreen,
@@ -67,6 +70,8 @@ export interface HUDCallbacks {
   onRerollBlueprints: () => void;
   onStoreBlueprintInCabinet: (offerId: string) => void;
   onBuyCabinetBlueprint: () => void;
+  onSelectRunCard: (cardId: RunCardId) => void;
+  onSetCoopConfig: (patch: Partial<{ gameMode: 'classic' | 'roguelite'; runMainDish: RunMainDish; runMaxHearts: 1 | 3 }>) => void;
 }
 
 interface StationOverlay {
@@ -225,7 +230,7 @@ export class GameHUD {
       if (wasDesign) this.callbacks.onDesignModeChange(false, this.designTab, this.designLevelId);
       this.hudRoot.classList.toggle(
         'hud-hidden',
-        state.phase === 'menu' || state.phase === 'prep' || state.phase === 'gameover' || state.phase === 'franchise',
+        state.phase === 'menu' || state.phase === 'prep' || state.phase === 'card_pick' || state.phase === 'gameover' || state.phase === 'franchise',
       );
     }
     if (state.phase === 'menu' && coop.status === 'disconnected' && this.mode === 'main') {
@@ -272,7 +277,7 @@ export class GameHUD {
     if (showCombo) this.comboVal.textContent = `x${state.combo}`;
 
     this.updateOrders(state.orders);
-    this.updateWorld(state.stations, project);
+    this.updateWorld(state.stations, state.messes, project);
     this.updateBubbles(state.customers, project);
     this.updateToasts(state.events, project);
   }
@@ -316,7 +321,7 @@ export class GameHUD {
     return o;
   }
 
-  private updateWorld(stations: StationState[], project: Projector): void {
+  private updateWorld(stations: StationState[], messes: MessState[], project: Projector): void {
     const liveP = new Set<string>();
     const liveB = new Set<string>();
     for (const s of stations) {
@@ -348,6 +353,22 @@ export class GameHUD {
         });
         o.el.style.transform = `translate(${p.x}px, ${p.y - 6}px) translate(-50%, -50%)`;
         o.fill.style.width = `${Math.min(1, Math.max(0, s.burnProgress)) * 100}%`;
+      }
+    }
+    for (const m of messes ?? []) {
+      if (m.progress > 0 && m.progress < 1) {
+        const p = project(m.gx + 0.5, 0.55, m.gz + 0.5);
+        if (p.visible) {
+          const key = `mess_${m.id}`;
+          liveP.add(key);
+          const o = this.syncOverlay(this.progress, key, () => {
+            const root = el('div', 'world-bar', '<div class="world-bar-fill"></div>');
+            return { el: root, fill: root.firstChild as HTMLDivElement };
+          });
+          o.el.dataset.kind = 'clean';
+          o.el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%)`;
+          o.fill.style.width = `${m.progress * 100}%`;
+        }
       }
     }
     this.prune(this.progress, liveP);
@@ -532,6 +553,8 @@ export class GameHUD {
           run.pendingPlacement ?? '',
           JSON.stringify(run.blueprints),
           JSON.stringify(run.cabinetBlueprint),
+          JSON.stringify(run.activeCards ?? []),
+          JSON.stringify(run.pendingCards ?? []),
         ].join(':')
       : '';
     const sig = [
@@ -564,6 +587,9 @@ export class GameHUD {
       coop.roomCode ?? '',
       coop.guestConnected ? 1 : 0,
       coop.selectedLevelId,
+      coop.gameMode,
+      coop.runMainDish,
+      coop.runMaxHearts,
       coop.errorMessage ?? '',
       state.phase === 'ended' ? `${state.levelId}:${state.score}:${state.tips}:${state.earnedStars}` : '',
       runSig,
@@ -587,6 +613,12 @@ export class GameHUD {
           if (this.mode === 'recipes') this.setMode('main');
           else this.forceOverlay();
         },
+      });
+    } else if (state.phase === 'card_pick' && run && run.pendingCards.length > 0) {
+      node = buildCardPickScreen({
+        run,
+        coopRole: coop.role,
+        onSelectCard: (cardId) => this.callbacks.onSelectRunCard(cardId),
       });
     } else if (isPrep && run) {
       node = buildPrepOverlay({
@@ -694,6 +726,7 @@ export class GameHUD {
         onLeaveRoom: () => this.callbacks.onLeaveRoom(),
         onStartMatch: () => this.callbacks.onStartCoopMatch(),
         onSelectLevel: (id) => this.callbacks.onSelectCoopLevel(id),
+        onSetCoopConfig: (patch) => this.callbacks.onSetCoopConfig(patch),
         onBack: () => {
           if (coop.role !== 'solo') this.callbacks.onLeaveRoom();
           this.setMode('main');

@@ -221,6 +221,8 @@ const BLUEPRINT = `<g stroke="${O}" stroke-width="2.4"><rect x="5" y="10" width=
 const CABINET = `<g stroke="${O}" stroke-width="2.4"><rect x="10" y="6" width="28" height="36" rx="4" fill="#6b839e"/><rect x="14" y="11" width="20" height="11" rx="2" fill="#9fb3c8"/><rect x="14" y="26" width="20" height="11" rx="2" fill="#9fb3c8"/><rect x="20" y="15" width="8" height="3" rx="1.5" fill="#ffd23f"/><rect x="20" y="30" width="8" height="3" rx="1.5" fill="#ffd23f"/></g>`;
 const REROLL = `<g stroke="${O}" stroke-width="2.4"><path d="M12 22a12 12 0 0 1 21-8" fill="none" stroke="#2f80ed" stroke-width="4.5"/><path d="M36 26a12 12 0 0 1-21 8" fill="none" stroke="#ffd23f" stroke-width="4.5"/><path d="M35 7l2 10-10-2z" fill="#2f80ed"/><path d="M13 41l-2-10 10 2z" fill="#ffd23f"/><rect x="19" y="19" width="10" height="10" rx="2.5" fill="#fffdf7"/><circle cx="22.3" cy="22.3" r="1.2" fill="${O}" stroke="none"/><circle cx="25.7" cy="25.7" r="1.2" fill="${O}" stroke="none"/></g>`;
 const TROPHY = `<g stroke="${O}" stroke-width="2.4"><path d="M12 12H6c0 8 4 12 9 12M36 12h6c0 8-4 12-9 12" fill="none" stroke="#f2b705" stroke-width="4"/><path d="M12 8h24v12c0 7-5 12-12 12s-12-5-12-12z" fill="#ffd23f"/><rect x="21" y="31" width="6" height="6" fill="#e0a916"/><rect x="14" y="37" width="20" height="5" rx="2" fill="#c98a00"/><path d="M24 13l2 4 4.5.6-3.2 3.1.8 4.4-4.1-2.1-4.1 2.1.8-4.4-3.2-3.1L22 17z" fill="#fff6cc" stroke-width="1.6"/></g>`;
+const MOP = `<g stroke="${O}" stroke-width="2.4"><path d="M31 6l5 4-15 20-5-4z" fill="#d69c5a"/><rect x="12" y="25" width="14" height="6" rx="2.5" transform="rotate(36 19 28)" fill="#29b6d8"/><path d="M7 33c3-4 8-5 12-3l6 4c2 3 1 8-3 10-5 2-12 1-16-2-2-2-2-6 1-9z" fill="#6ee7f5"/><path d="M10 38l4-5M15 41l4-5M20 42l3-4" fill="none" stroke="#1b8ea8" stroke-width="2"/><path d="M38 19l1.8 4 4.2 1.8-4.2 1.8-1.8 4-1.8-4-4.2-1.8 4.2-1.8z" fill="#ffe27a" stroke-width="1.8"/><path d="M11 11l1.2 2.8 2.8 1.2-2.8 1.2L11 19l-1.2-2.8L7 15l2.8-1.2z" fill="#9ef8ff" stroke-width="1.6"/></g>`;
+const CARD = `<g stroke="${O}" stroke-width="2.4"><rect x="10" y="5" width="28" height="38" rx="5" fill="#fffdf7"/><path d="M10 10a5 5 0 0 1 5-5h18a5 5 0 0 1 5 5v6H10z" fill="#ffb82e"/><path d="M24 19l2.6 5.2 5.7.8-4.1 4 1 5.7-5.2-2.7-5.2 2.7 1-5.7-4.1-4 5.7-.8z" fill="#ffd23f" stroke-width="2"/><path d="M16 38h16" fill="none" stroke="#c88a4b" stroke-width="2.4"/></g>`;
 
 export const ICONS = {
   clock: svg(CLOCK),
@@ -287,6 +289,8 @@ export const ICONS = {
   cabinet: svg(CABINET),
   reroll: svg(REROLL),
   trophy: svg(TROPHY),
+  mop: svg(MOP),
+  card: svg(CARD),
 } as const;
 
 export function getApplianceIcon(id: ApplianceId): string {
@@ -345,6 +349,8 @@ export function getActionIcon(ctx: ActionContext): string {
       return svg(QUESTION);
     case 'CALL_CUSTOMER':
       return svg(PHONE);
+    case 'CLEAN':
+      return ICONS.mop;
     case 'NONE':
       return svg(SPARK);
   }
@@ -362,5 +368,6 @@ export const ACTION_LABELS: Record<ActionContext, string> = {
   PLATE: 'TABAKLA',
   TAKE_ORDER: 'SİPARİŞ AL',
   CALL_CUSTOMER: 'ÇAĞIR',
+  CLEAN: 'TEMİZLE',
 };
 

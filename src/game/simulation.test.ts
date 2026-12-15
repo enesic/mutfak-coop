@@ -39,13 +39,18 @@ import {
   pourPotToPlate,
 } from './recipes';
 import {
+  RUN_CARDS,
   RUN_MAIN_DISHES,
+  applyRunCard,
   beginRunDay,
   buyBlueprint,
   buyCabinetBlueprint,
   createRunLayout,
   generateBlueprintOffers,
+  generateCardChoices,
   getDayCustomerCount,
+  getEffectiveDayCustomerCount,
+  getRunCard,
   placeRunBlueprintAt,
   rerollRunBlueprints,
   startRogueliteRun,
@@ -64,6 +69,8 @@ import {
   DISHWASHER_WASH_TIME,
   GRID_HEIGHT,
   GRID_WIDTH,
+  MESS_CLEAN_TIME,
+  MESS_SLOW_MULT,
   MIXER_CHOP_TIME,
   POT_COOK_TIME,
   STEAK_STAGE_TIME,
@@ -1877,5 +1884,329 @@ describe('Phase 6A: PlateUp! multi-stage steaks, meat pie & 15-day roguelite loo
     expect(hydrated.run?.activeCards).toEqual([]);
     expect(hydrated.run?.blueprints).toHaveLength(2);
     expect(hydrated.run?.cabinetBlueprint).toEqual(s.run!.cabinetBlueprint);
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('Phase 6B: PlateUp! cards, floor messes & mop, and Co-op 15-day config', () => {
+  it('defines all 8 cards, excludes duplicate/matching main-dish side cards, and triggers card_pick on Day 3/6/9/12', () => {
+    expect(RUN_CARDS).toHaveLength(8);
+    expect(RUN_CARDS.map((c) => c.id)).toEqual([
+      'rush_hour',
+      'impatient_guests',
+      'messy_eaters',
+      'generous_tips',
+      'side_salad',
+      'side_soup',
+      'fast_eaters',
+      'double_booking',
+    ]);
+    expect(getRunCard('side_salad')).toMatchObject({ title: 'Ek Menü: Salata', category: 'menu' });
+    expect(getRunCard('double_booking')).toMatchObject({ title: 'Telefon Hattı', category: 'rule' });
+
+    // Exclude side_salad when mainDish === 'salad', and side_soup when mainDish === 'soup'
+    const saladRun = createInitialState(1);
+    startRogueliteRun(saladRun, 'salad', 3);
+    for (let seed = 0; seed < 30; seed++) {
+      const picks = generateCardChoices(saladRun.run!, seed);
+      expect(picks).toHaveLength(2);
+      expect(picks[0]).not.toBe(picks[1]);
+      expect(picks).not.toContain('side_salad');
+    }
+
+    const soupRun = createInitialState(1);
+    startRogueliteRun(soupRun, 'soup', 3);
+    for (let seed = 0; seed < 30; seed++) {
+      const picks = generateCardChoices(soupRun.run!, seed);
+      expect(picks).toHaveLength(2);
+      expect(picks[0]).not.toBe(picks[1]);
+      expect(picks).not.toContain('side_soup');
+    }
+
+    // Completing Day 3 transitions to card_pick with 2 valid choices and resets rerollCost
+    const s = createInitialState(1);
+    startRogueliteRun(s, 'steak', 3);
+    s.run!.day = 3;
+    s.run!.rerollCost = 50;
+    beginRunDay(s);
+    expect(s.phase).toBe('playing');
+    s.run!.customersSpawned = s.run!.customersTotal;
+    s.customers = [];
+    step(s);
+    expect(s.phase).toBe('card_pick');
+    expect(s.run!.day).toBe(4);
+    expect(s.run!.rerollCost).toBe(20);
+    expect(s.run!.pendingCards).toHaveLength(2);
+    expect(s.run!.pendingCards[0]).not.toBe(s.run!.pendingCards[1]);
+    for (const cardId of s.run!.pendingCards) {
+      expect(getRunCard(cardId)).toBeDefined();
+    }
+  });
+
+  it('applyRunCard applies side_salad (spawns missing crates + transitions to prep) and side_soup (tomato crate + pot)', () => {
+    const s = createInitialState(1);
+    startRogueliteRun(s, 'steak', 3);
+    s.run!.day = 4;
+    s.run!.pendingCards = ['side_salad', 'rush_hour'];
+    s.phase = 'card_pick';
+
+    // Steak layout has only meat crate initially
+    expect(s.stations.some((st) => st.type === 'crate' && st.crateIngredient === 'lettuce')).toBe(false);
+    expect(s.stations.some((st) => st.type === 'crate' && st.crateIngredient === 'tomato')).toBe(false);
+
+    expect(applyRunCard(s, 'side_salad')).toBe(true);
+    expect(s.phase).toBe('prep');
+    expect(s.run!.activeCards).toContain('side_salad');
+    expect(s.run!.pendingCards).toEqual([]);
+    expect(s.allowedRecipes).toContain('salad');
+    expect(s.run!.blueprints).toHaveLength(3);
+    // Missing lettuce and tomato crates were created on reachable kitchen counters
+    const lettuceCrate = crate(s, 'lettuce');
+    const tomatoCrate = crate(s, 'tomato');
+    expect(lettuceCrate.type).toBe('crate');
+    expect(tomatoCrate.type).toBe('crate');
+    expect(() => faceStation(s, lettuceCrate)).not.toThrow();
+    expect(() => faceStation(s, tomatoCrate)).not.toThrow();
+
+    // Duplicate card rejected
+    expect(applyRunCard(s, 'side_salad')).toBe(false);
+
+    // Now test side_soup on a steak run (no tomato crate, no pot)
+    const s2 = createInitialState(1);
+    startRogueliteRun(s2, 'steak', 3);
+    s2.run!.day = 7;
+    s2.run!.pendingCards = ['side_soup', 'fast_eaters'];
+    s2.phase = 'card_pick';
+
+    expect(s2.stations.some((st) => st.item?.kind === 'pot')).toBe(false);
+    expect(applyRunCard(s2, 'side_soup')).toBe(true);
+    expect(s2.phase).toBe('prep');
+    expect(s2.allowedRecipes).toContain('soup');
+    expect(() => crate(s2, 'tomato')).not.toThrow();
+    const stoveWithPot = s2.stations.find((st) => (st.type === 'stove' || st.type === 'safety_hob') && st.item?.kind === 'pot');
+    expect(stoveWithPot).toBeDefined();
+  });
+
+  it('applies card modifiers: double_booking (+30 coins & +2 customers), rush_hour, impatient_guests, generous_tips, fast_eaters', () => {
+    // 1) Customer count scaling via getEffectiveDayCustomerCount
+    const s = createInitialState(1);
+    startRogueliteRun(s, 'steak', 3);
+    s.run!.day = 7; // base = 10
+    expect(getEffectiveDayCustomerCount(s.run!)).toBe(10);
+
+    s.run!.activeCards = ['messy_eaters']; // -15% -> 9
+    expect(getEffectiveDayCustomerCount(s.run!)).toBe(Math.round(10 * 0.85));
+
+    s.run!.activeCards = ['messy_eaters', 'double_booking']; // 9 + 2 = 11
+    expect(getEffectiveDayCustomerCount(s.run!)).toBe(Math.round(10 * 0.85) + 2);
+
+    // Min 2 enforced even on Day 1 with 3 reduction cards
+    s.run!.day = 1;
+    s.run!.activeCards = ['messy_eaters', 'side_salad', 'side_soup'];
+    expect(getEffectiveDayCustomerCount(s.run!)).toBeGreaterThanOrEqual(2);
+
+    // 2) double_booking: Booking Desk awards +30 coins & score instead of +15
+    startRogueliteRun(s, 'steak', 3);
+    applyRunCard(s, 'double_booking');
+    beginRunDay(s);
+    expect(s.run!.customersTotal).toBe(getDayCustomerCount(1) + 2);
+
+    const desk = stationOf(s, 'booking_desk');
+    press(s, desk);
+    expect(s.run!.runCoins).toBe(BOOKING_DESK_BONUS * 2);
+    expect(s.score).toBe(BOOKING_DESK_BONUS * 2);
+    expect(s.events.some((e) => e.text.includes('+30'))).toBe(true);
+
+    // 3) generous_tips: +25% dish reward & 1.15x stove cook time
+    const sGen = createInitialState(1);
+    startRogueliteRun(sGen, 'pie', 3);
+    applyRunCard(sGen, 'generous_tips');
+    beginRunDay(sGen);
+
+    const stove = stationOf(sGen, 'stove');
+    stove.item = ing('pie', 'raw');
+    idle(sGen, COOK_TIME + 0.1);
+    expect(stove.item).toEqual(ing('pie', 'raw')); // not done yet at 1.0x COOK_TIME
+    idle(sGen, COOK_TIME * 0.15 + 0.15);
+    expect(stove.item).toEqual(ing('pie', 'cooked')); // done at 1.15x COOK_TIME
+
+    press(sGen, stationOf(sGen, 'booking_desk'));
+    const cGen = sGen.customers[0];
+    idleUntil(sGen, () => cGen.phase === 'seated_ordering');
+    press(sGen, tableOf(sGen, cGen));
+    expect(sGen.orders[0].reward).toBe(Math.round(RECIPES.pie.reward * 1.25));
+
+    // 4) impatient_guests (-20% patience, +30% tip) & fast_eaters (2x eat speed, -15% patience)
+    const sFast = createInitialState(1);
+    startRogueliteRun(sFast, 'salad', 3);
+    applyRunCard(sFast, 'impatient_guests');
+    applyRunCard(sFast, 'fast_eaters');
+    beginRunDay(sFast);
+
+    press(sFast, stationOf(sFast, 'booking_desk'));
+    const cFast = sFast.customers[0];
+    expect(cFast.maxPatience).toBeCloseTo(RECIPES.salad.timeLimit * 0.8 * 0.85, 4);
+    idleUntil(sFast, () => cFast.phase === 'seated_ordering');
+    press(sFast, tableOf(sFast, cFast));
+    p1(sFast).carrying = dish('salad');
+    press(sFast, tableOf(sFast, cFast));
+    expect(cFast.phase).toBe('eating');
+    // At 2.0x eat speed, CUSTOMER_EAT_TIME / 2 + 0.15 finishes eating
+    idle(sFast, CUSTOMER_EAT_TIME / 2 + 0.15);
+    expect(cFast.phase).toBe('leaving');
+
+    // 5) rush_hour: 0.72x spawn interval
+    const sRush = createInitialState(1);
+    startRogueliteRun(sRush, 'salad', 3);
+    applyRunCard(sRush, 'rush_hour');
+    beginRunDay(sRush);
+    idle(sRush, 0.6, DT);
+    expect(sRush.customers).toHaveLength(1);
+    idle(sRush, CUSTOMER_SPAWN_INTERVAL * 0.72 + 0.2);
+    expect(sRush.customers).toHaveLength(2);
+  });
+
+  it('spawns floor messes on messy_eaters / Day>=2 every 3rd served, slows chefs to 0.55x, and cleans with CLEAN hold', () => {
+    const s = createInitialState(1);
+    startRogueliteRun(s, 'salad', 3);
+    applyRunCard(s, 'messy_eaters');
+    beginRunDay(s);
+    expect(s.messes).toEqual([]);
+
+    // Serve a customer and let them finish eating -> mess spawns at (table.gx, table.gz + 1)
+    press(s, stationOf(s, 'booking_desk'));
+    const c = s.customers[0];
+    const table = tableOf(s, c);
+    idleUntil(s, () => c.phase === 'seated_ordering');
+    press(s, table);
+    p1(s).carrying = dish('salad');
+    press(s, table);
+    idle(s, CUSTOMER_EAT_TIME + 0.2);
+    expect(c.phase).toBe('leaving');
+    expect(s.messes).toHaveLength(1);
+    const mess = s.messes[0];
+    expect(mess).toMatchObject({ gx: table.gx, gz: table.gz + 1, progress: 0 });
+
+    // Clear dirty plate from table so table is empty
+    table.item = null;
+
+    // 1) Slowdown check: compare normal tile movement vs mess tile movement (0.55x)
+    const p = p1(s);
+    p.carrying = null;
+    p.x = 5.5;
+    p.z = 5.5;
+    step(s, { moveX: 1 }, 0.05);
+    const normalDelta = p.x - 5.5;
+
+    p.x = mess.gx + 0.3;
+    p.z = mess.gz + 0.5;
+    step(s, { moveX: 1 }, 0.05);
+    const messDelta = p.x - (mess.gx + 0.3);
+    expect(messDelta / normalDelta).toBeCloseTo(MESS_SLOW_MULT, 2);
+
+    // 2) Facing adjacent mess tile while empty-handed -> actionContext === 'CLEAN'
+    p.x = mess.gx - 0.5;
+    p.z = mess.gz + 0.5;
+    p.rotY = Math.PI / 2; // facing +X toward mess
+    step(s);
+    expect(p.actionContext).toBe('CLEAN');
+
+    // Carrying an item prevents CLEAN
+    p.carrying = plate();
+    step(s);
+    expect(p.actionContext).toBe('NONE');
+    p.carrying = null;
+
+    // 3) Standing on mess tile -> CLEAN, holding action advances progress at dt*washSpeed/1.1 & emits wash_done
+    p.x = mess.gx + 0.5;
+    p.z = mess.gz + 0.5;
+    p.rotY = 0; // facing south
+    step(s);
+    expect(p.actionContext).toBe('CLEAN');
+
+    drainSfxQueue(s);
+    step(s, { actionHeld: true }, 0.1);
+    expect(p.isWorking).toBe(true);
+    expect(s.messes[0].progress).toBeCloseTo(0.1 / MESS_CLEAN_TIME, 3);
+
+    const remainingSteps = Math.ceil((MESS_CLEAN_TIME + 0.1) / DT);
+    for (let i = 0; i < remainingSteps && s.messes.length > 0; i++) {
+      step(s, { actionHeld: true }, DT);
+    }
+    expect(s.messes).toEqual([]);
+    expect(drainSfxQueue(s)).toContain('wash_done');
+    expect(p.actionContext).not.toBe('CLEAN');
+    p.rotY = Math.PI / 2; // facing empty dining floor
+    step(s);
+    expect(p.actionContext).toBe('NONE');
+
+    // 4) Without messy_eaters: Day >= 2 spawns a mess on every 3rd served customer
+    const sDay2 = createInitialState(1);
+    startRogueliteRun(sDay2, 'salad', 3);
+    sDay2.run!.day = 2;
+    beginRunDay(sDay2);
+    sDay2.run!.customersServed = 2; // next served customer will be #3
+    press(sDay2, stationOf(sDay2, 'booking_desk'));
+    const c2 = sDay2.customers[0];
+    const t2 = tableOf(sDay2, c2);
+    idleUntil(sDay2, () => c2.phase === 'seated_ordering');
+    press(sDay2, t2);
+    p1(sDay2).carrying = dish('salad');
+    press(sDay2, t2);
+    expect(sDay2.run!.customersServed).toBe(3);
+    idle(sDay2, CUSTOMER_EAT_TIME + 0.2);
+    expect(sDay2.messes).toHaveLength(1);
+    expect(sDay2.messes[0]).toMatchObject({ gx: t2.gx, gz: t2.gz + 1, progress: 0 });
+  });
+
+  it('syncs Co-op 15-day config via RoomManager and hydrates messes & run.pendingCards across Firebase snapshots', async () => {
+    const bus = createMemoryBus();
+    const host = new RoomManager({ transport: 'local', channelFactory: bus });
+    const guest = new RoomManager({ transport: 'local', channelFactory: bus });
+
+    // Defaults
+    expect(host.getState()).toMatchObject({
+      gameMode: 'roguelite',
+      runMainDish: 'steak',
+      runMaxHearts: 3,
+    });
+
+    const code = await host.createRoom(1, 'Şef 1');
+    expect(await guest.joinRoom(code, 'Şef 2')).toBe(true);
+    expect(guest.getState()).toMatchObject({
+      gameMode: 'roguelite',
+      runMainDish: 'steak',
+      runMaxHearts: 3,
+    });
+
+    host.setCoopGameConfig({ gameMode: 'roguelite', runMainDish: 'pizza', runMaxHearts: 1 });
+    expect(host.getState()).toMatchObject({ gameMode: 'roguelite', runMainDish: 'pizza', runMaxHearts: 1 });
+    expect(guest.getState()).toMatchObject({ gameMode: 'roguelite', runMainDish: 'pizza', runMaxHearts: 1 });
+
+    host.setCoopGameConfig({ gameMode: 'classic' });
+    expect(guest.getState().gameMode).toBe('classic');
+
+    // Hydrate messes & run.pendingCards cleanly from arrays, stripped undefined, and Firebase object maps
+    const s = createInitialState(1);
+    startRogueliteRun(s, 'steak', 3);
+    s.run!.pendingCards = ['rush_hour', 'side_salad'];
+    s.messes = [{ id: 'mess_3_2_1000', gx: 3, gz: 2, progress: 0.45 }];
+
+    const roundTrip = hydrateGameState(sanitizeForFirebase(s));
+    expect(roundTrip.messes).toEqual(s.messes);
+    expect(roundTrip.run?.pendingCards).toEqual(['rush_hour', 'side_salad']);
+
+    const stripped = sanitizeForFirebase(s) as unknown as { messes?: unknown; run: Record<string, unknown> };
+    delete stripped.messes;
+    delete stripped.run.pendingCards;
+    const fromEmpty = hydrateGameState(stripped);
+    expect(fromEmpty.messes).toEqual([]);
+    expect(fromEmpty.run?.pendingCards).toEqual([]);
+
+    stripped.messes = { '0': { id: 'mess_8_2_2000', gx: 8, gz: 2, progress: 0.2 } };
+    stripped.run.pendingCards = { '0': 'double_booking', '1': 'fast_eaters' };
+    const fromMaps = hydrateGameState(stripped);
+    expect(fromMaps.messes).toEqual([{ id: 'mess_8_2_2000', gx: 8, gz: 2, progress: 0.2 }]);
+    expect(fromMaps.run?.pendingCards).toEqual(['double_booking', 'fast_eaters']);
   });
 });

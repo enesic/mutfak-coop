@@ -2,10 +2,14 @@ import type {
   BlueprintKind,
   BlueprintOffer,
   GameState,
+  IngredientType,
   PlayerState,
   RecipeId,
   RestaurantCustomization,
+  RunCardDefinition,
+  RunCardId,
   RunMainDish,
+  RunState,
   StationState,
   StationType,
   UpgradeId,
@@ -163,10 +167,198 @@ export function createRunLayout(mainDish: RunMainDish): string[] {
   ];
 }
 
+export const RUN_CARDS: RunCardDefinition[] = [
+  {
+    id: 'rush_hour',
+    title: 'Yoğun Saatler',
+    subtitle: '+%25 Bahşiş · Hızlı Dalgalar',
+    category: 'rule',
+    badge: '+%25 Bahşiş',
+  },
+  {
+    id: 'impatient_guests',
+    title: 'Sabırsız Müşteriler',
+    subtitle: '+%30 Bahşiş · -%20 Sabır',
+    category: 'rule',
+    badge: '+%30 Bahşiş',
+  },
+  {
+    id: 'messy_eaters',
+    title: 'Dağınık Yiyenler',
+    subtitle: '-%15 Müşteri · Yerde Kir Oluşur',
+    category: 'rule',
+    badge: '-%15 Müşteri',
+  },
+  {
+    id: 'generous_tips',
+    title: 'Cömert Gurmeler',
+    subtitle: '+%25 Ödül · +%15 Pişirme Süresi',
+    category: 'rule',
+    badge: '+%25 Ödül',
+  },
+  {
+    id: 'side_salad',
+    title: 'Ek Menü: Salata',
+    subtitle: '-%15 Müşteri · Taze Salata Eklenir',
+    category: 'menu',
+    badge: '-%15 Müşteri',
+  },
+  {
+    id: 'side_soup',
+    title: 'Ek Menü: Çorba',
+    subtitle: '-%15 Müşteri · Domates Çorbası Eklenir',
+    category: 'menu',
+    badge: '-%15 Müşteri',
+  },
+  {
+    id: 'fast_eaters',
+    title: 'Hızlı Yiyenler',
+    subtitle: '2× Hızlı Yeme · -%15 Sabır',
+    category: 'rule',
+    badge: '2× Yeme',
+  },
+  {
+    id: 'double_booking',
+    title: 'Telefon Hattı',
+    subtitle: 'Çağrı +30 Coin · +2 Müşteri',
+    category: 'rule',
+    badge: 'Çağrı +30',
+  },
+];
+
+export function getRunCard(id: RunCardId): RunCardDefinition | undefined {
+  return RUN_CARDS.find((c) => c.id === id);
+}
+
 /** Scales daily customer count smoothly from Day 1 (4) to Day 15 (18). */
 export function getDayCustomerCount(day: number): number {
   const clamped = Math.max(1, Math.min(RUN_MAX_DAYS, Math.floor(day)));
   return clamped + 3;
+}
+
+/** Applies active Roguelite card modifiers (-15% per messy/side card, min 2; +2 for double_booking). */
+export function getEffectiveDayCustomerCount(run: RunState): number {
+  const base = getDayCustomerCount(run.day);
+  let reductionFactor = 1;
+  for (const card of run.activeCards) {
+    if (card === 'messy_eaters' || card === 'side_salad' || card === 'side_soup') {
+      reductionFactor *= 0.85;
+    }
+  }
+  let count = Math.max(2, Math.round(base * reductionFactor));
+  if (run.activeCards.includes('double_booking')) {
+    count += 2;
+  }
+  return Math.max(2, count);
+}
+
+/** Returns 2 distinct unowned PlateUp! cards valid for the current run. */
+export function generateCardChoices(run: RunState, seed: number): RunCardId[] {
+  const owned = new Set<RunCardId>(run.activeCards);
+  const pool: RunCardId[] = RUN_CARDS.map((c) => c.id).filter((id) => {
+    if (owned.has(id)) return false;
+    if (id === 'side_salad' && run.mainDish === 'salad') return false;
+    if (id === 'side_soup' && run.mainDish === 'soup') return false;
+    return true;
+  });
+
+  const choices: RunCardId[] = [];
+  const d = Math.max(1, Math.floor(run.day));
+  const s = Math.max(0, Math.floor(seed));
+  for (let i = 0; i < 2 && pool.length > 0; i++) {
+    const h = hash32(d * 733 + s * 197 + i * 53 + 29);
+    const idx = h % pool.length;
+    choices.push(pool.splice(idx, 1)[0]);
+  }
+  return choices;
+}
+
+function ensureCrateForIngredient(state: GameState, ingredient: IngredientType): boolean {
+  if (state.stations.some((s) => s.type === 'crate' && s.crateIngredient === ingredient)) {
+    return true;
+  }
+  const hasAdjacentKitchenFloor = (s: StationState): boolean => {
+    for (const [dx, dz] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ]) {
+      const n = stationAt(state, s.gx + dx, s.gz + dz);
+      if (n && n.type === 'floor') return true;
+    }
+    return false;
+  };
+
+  const candidates = state.stations.filter((s) => s.type === 'counter' && hasAdjacentKitchenFloor(s));
+  if (candidates.length === 0) return false;
+
+  // Prefer bottom wall counters (next to starter crates), then other kitchen walls, then divider
+  candidates.sort((a, b) => {
+    const rank = (s: StationState) => (s.gz === state.gridHeight - 1 ? 0 : s.gz >= 4 ? 1 : 2);
+    const diff = rank(a) - rank(b);
+    if (diff !== 0) return diff;
+    return a.gz !== b.gz ? b.gz - a.gz : a.gx - b.gx;
+  });
+
+  const target = candidates[0];
+  target.type = 'crate';
+  target.id = `crate_${target.gx}_${target.gz}`;
+  target.crateIngredient = ingredient;
+  target.item = null;
+  target.progress = 0;
+  target.burnProgress = 0;
+  target.isWarning = false;
+  target.isActive = false;
+  delete target.dir;
+  return true;
+}
+
+/**
+ * Applies a chosen PlateUp! Roguelite card, mutates kitchen stations for side menus if needed,
+ * generates the day's 3 fresh blueprints, and transitions to `prep` phase.
+ */
+export function applyRunCard(state: GameState, cardId: RunCardId): boolean {
+  const run = state.run;
+  if (!run || !run.active) return false;
+  if (!getRunCard(cardId)) return false;
+  if (run.activeCards.includes(cardId)) return false;
+
+  run.activeCards.push(cardId);
+  run.pendingCards = [];
+
+  if (cardId === 'side_salad') {
+    if (!state.allowedRecipes.includes('salad')) {
+      state.allowedRecipes.push('salad');
+    }
+    ensureCrateForIngredient(state, 'lettuce');
+    ensureCrateForIngredient(state, 'tomato');
+  } else if (cardId === 'side_soup') {
+    if (!state.allowedRecipes.includes('soup')) {
+      state.allowedRecipes.push('soup');
+    }
+    ensureCrateForIngredient(state, 'tomato');
+    const hasPot = state.stations.some((s) => s.item?.kind === 'pot');
+    if (!hasPot) {
+      const emptyStove = state.stations.find(
+        (s) => (s.type === 'stove' || s.type === 'safety_hob') && s.item === null,
+      );
+      const anyStove = emptyStove ?? state.stations.find((s) => s.type === 'stove' || s.type === 'safety_hob');
+      if (anyStove) {
+        anyStove.item = createPot();
+        anyStove.progress = 0;
+        anyStove.burnProgress = 0;
+        anyStove.isWarning = false;
+        anyStove.isActive = false;
+      }
+    }
+  }
+
+  run.pendingPlacement = null;
+  run.blueprints = generateBlueprintOffers(run.day, 0);
+  run.customersTotal = getEffectiveDayCustomerCount(run);
+  state.phase = 'prep';
+  return true;
 }
 
 function hash32(n: number): number {
@@ -337,6 +529,7 @@ export function startRogueliteRun(
   state.stations = buildStations(layout, dishDef.recipes.includes('soup'));
   state.orders = [];
   state.customers = [];
+  state.messes = [];
   state.pendingPlateReturns = [];
   state.events = [];
   state.sfxQueue = [];
@@ -356,6 +549,7 @@ export function startRogueliteRun(
     rerollCost: RUN_INITIAL_REROLL_COST,
     pendingPlacement: null,
     activeCards: [],
+    pendingCards: [],
   };
 }
 
@@ -420,6 +614,7 @@ export function beginRunDay(state: GameState): void {
 
   state.orders = [];
   state.customers = [];
+  state.messes = [];
   state.pendingPlateReturns = [];
   state.events = [];
   state.elapsedTime = 0;
@@ -427,8 +622,9 @@ export function beginRunDay(state: GameState): void {
 
   run.customersSpawned = 0;
   run.customersServed = 0;
-  run.customersTotal = getDayCustomerCount(run.day);
+  run.customersTotal = getEffectiveDayCustomerCount(run);
   run.pendingPlacement = null;
+  run.pendingCards = [];
 
   state.phase = 'playing';
 }

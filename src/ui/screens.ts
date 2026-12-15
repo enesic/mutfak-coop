@@ -12,11 +12,14 @@
   PlayerProgress,
   RecipeId,
   RestaurantCustomization,
+  RunCardDefinition,
+  RunCardId,
   RunMainDish,
   RunState,
   UpgradeDefinition,
   UpgradeId,
 } from '../types/game';
+import { RUN_CARDS } from '../game/roguelite';
 import { ICONS, getApplianceIcon, getBlueprintIcon, getIngredientIcon, getRecipeIcon, getUpgradeIcon } from './icons';
 
 export interface RecipeStep {
@@ -263,13 +266,25 @@ export interface CoopOptions {
   onLeaveRoom: () => void;
   onStartMatch: () => void;
   onSelectLevel: (levelId: number) => void;
+  onSetCoopConfig: (patch: Partial<{ gameMode: 'classic' | 'roguelite'; runMainDish: RunMainDish; runMaxHearts: 1 | 3 }>) => void;
   onBack: () => void;
 }
+
+const COOP_DISH_PILLS: { id: RunMainDish; shortName: string; icon: string }[] = [
+  { id: 'steak', shortName: 'Biftek', icon: getRecipeIcon('steak_medium') },
+  { id: 'pie', shortName: 'Turta', icon: getRecipeIcon('pie') },
+  { id: 'burger', shortName: 'Burger', icon: getRecipeIcon('burger') },
+  { id: 'pizza', shortName: 'Pizza', icon: getRecipeIcon('pizza') },
+  { id: 'salad', shortName: 'Salata', icon: getRecipeIcon('salad') },
+  { id: 'soup', shortName: 'Çorba', icon: getRecipeIcon('soup') },
+];
 
 export function buildCoopScreen(o: CoopOptions): HTMLElement {
   const { lobby, levels, progress } = o;
   const transportLabel = lobby.transport === 'firebase' ? 'Çevrimiçi · Firebase' : 'Yerel Test · Çift Sekme';
   const transportCls = lobby.transport === 'firebase' ? 'online' : 'local';
+  const isRoguelite = lobby.gameMode === 'roguelite';
+  const chosenDish = COOP_DISH_PILLS.find((d) => d.id === lobby.runMainDish) ?? COOP_DISH_PILLS[0];
 
   let body = '';
   if (lobby.status === 'disconnected') {
@@ -282,13 +297,33 @@ export function buildCoopScreen(o: CoopOptions): HTMLElement {
     </div>`;
   } else if (lobby.role === 'host' && (lobby.status === 'waiting' || lobby.status === 'ready' || lobby.status === 'connecting')) {
     const canStart = lobby.guestConnected || lobby.status === 'ready';
-    const lvlBtns = levels
-      .map((l) => {
-        const locked = l.id > progress.unlockedLevel;
-        const active = l.id === lobby.selectedLevelId;
-        return `<button type="button" class="mini-lvl${active ? ' sel' : ''}${locked ? ' locked' : ''}" data-lvl="${l.id}" ${locked ? 'disabled' : ''}><span>${l.id}</span><small>${l.name}</small></button>`;
-      })
-      .join('');
+    const modeToggle = `<div class="coop-mode-toggle" role="tablist" aria-label="Oyun Modu">
+      <button type="button" class="coop-mode-btn plateup${isRoguelite ? ' sel' : ''}" data-mode="roguelite"><i class="ico sm">${ICONS.blueprint}</i><span>PlateUp! 15 Gün</span></button>
+      <button type="button" class="coop-mode-btn${!isRoguelite ? ' sel' : ''}" data-mode="classic"><i class="ico sm">${ICONS.star}</i><span>Klasik Seviyeler</span></button>
+    </div>`;
+    let modeConfigHtml = '';
+    if (isRoguelite) {
+      const dishBtns = COOP_DISH_PILLS.map(
+        (d) =>
+          `<button type="button" class="coop-dish-pill${lobby.runMainDish === d.id ? ' sel' : ''}" data-coop-dish="${d.id}"><span class="coop-dish-ico">${d.icon}</span><span>${d.shortName}</span></button>`,
+      ).join('');
+      modeConfigHtml = `<div class="coop-run-cfg">
+        <div class="coop-dish-row">${dishBtns}</div>
+        <div class="coop-heart-row">
+          <button type="button" class="coop-heart-pill${lobby.runMaxHearts === 3 ? ' sel' : ''}" data-coop-hearts="3"><span class="diff-hearts">${renderHeartsHtml(3, 3)}</span><span>3 Kalp</span></button>
+          <button type="button" class="coop-heart-pill classic${lobby.runMaxHearts === 1 ? ' sel' : ''}" data-coop-hearts="1"><span class="diff-hearts">${renderHeartsHtml(1, 1)}</span><span>1 Hak</span></button>
+        </div>
+      </div>`;
+    } else {
+      const lvlBtns = levels
+        .map((l) => {
+          const locked = l.id > progress.unlockedLevel;
+          const active = l.id === lobby.selectedLevelId;
+          return `<button type="button" class="mini-lvl${active ? ' sel' : ''}${locked ? ' locked' : ''}" data-lvl="${l.id}" ${locked ? 'disabled' : ''}><span>${l.id}</span><small>${l.name}</small></button>`;
+        })
+        .join('');
+      modeConfigHtml = `<div class="mini-lvls">${lvlBtns}</div>`;
+    }
     body = `<div class="coop-room">
       <div class="coop-room-top">
         <div class="code-card">
@@ -303,20 +338,33 @@ export function buildCoopScreen(o: CoopOptions): HTMLElement {
           <div class="player-slot teal${lobby.guestConnected ? ' ready' : ' waiting'}"><span class="pdot teal"></span><span>${lobby.guestConnected ? 'Şef 2 (Turkuaz · Bağlandı)' : 'Şef 2 (Turkuaz · Bekleniyor...)'}</span></div>
         </div>
       </div>
-      <div class="mini-lvls">${lvlBtns}</div>
+      ${modeToggle}
+      ${modeConfigHtml}
       <div class="btn-row">
-        <button type="button" class="big-btn" data-act="start" ${canStart ? '' : 'disabled'}><i class="ico">${ICONS.play}</i><span>Vardiyayı Başlat</span></button>
+        <button type="button" class="big-btn" data-act="start" ${canStart ? '' : 'disabled'}><i class="ico">${ICONS.play}</i><span>${isRoguelite ? "15 Günlük Run'ı Başlat" : 'Vardiyayı Başlat'}</span></button>
         <button type="button" class="small-btn leave-btn" data-act="leave"><i class="ico sm">${ICONS.leave}</i><span>Odadan Çık</span></button>
       </div>
     </div>`;
   } else if (lobby.role === 'guest' && (lobby.status === 'waiting' || lobby.status === 'ready' || lobby.status === 'connecting')) {
     const lvl = levels.find((l) => l.id === lobby.selectedLevelId);
+    const guestSelectionHtml = isRoguelite
+      ? `<div class="guest-lvl guest-run-badge">
+          <i class="ico sm">${ICONS.blueprint}</i>
+          <span><b>PlateUp! 15 Gün</b></span>
+          <span class="guest-sep">&middot;</span>
+          <span class="coop-dish-ico">${chosenDish.icon}</span>
+          <span><b>${chosenDish.shortName}</b></span>
+          <span class="guest-sep">&middot;</span>
+          <span class="diff-hearts">${renderHeartsHtml(lobby.runMaxHearts, lobby.runMaxHearts)}</span>
+          <span>${lobby.runMaxHearts === 1 ? '1 Hak' : '3 Kalp'}</span>
+        </div>`
+      : `<div class="guest-lvl">Klasik Mod &middot; Seçili Bölüm: <b>${lvl ? `${lvl.id}. ${lvl.name}` : `Seviye ${lobby.selectedLevelId}`}</b></div>`;
     body = `<div class="coop-panel center-panel">
       <div class="guest-info">
         <div class="code-card compact"><span class="code-lbl">Bağlı Oda</span><span class="code-val">${lobby.roomCode ?? '----'}</span></div>
         <div class="slots-col">
           <div class="player-slot teal ready"><span class="pdot teal"></span><span>Şef 2 (Turkuaz · Bağlandı)</span></div>
-          <div class="guest-lvl">Seçili Bölüm: <b>${lvl ? `${lvl.id}. ${lvl.name}` : `Seviye ${lobby.selectedLevelId}`}</b></div>
+          ${guestSelectionHtml}
         </div>
       </div>
       <div class="wait-pill">Şef 1'in vardiyayı başlatması bekleniyor...</div>
@@ -358,6 +406,9 @@ export function buildCoopScreen(o: CoopOptions): HTMLElement {
   on(root, '[data-act="leave"]', () => o.onLeaveRoom());
   on(root, '[data-act="start"]', () => o.onStartMatch());
   on(root, '.mini-lvl', (e) => o.onSelectLevel(Number(e.dataset.lvl)));
+  on(root, '[data-mode]', (e) => o.onSetCoopConfig({ gameMode: e.dataset.mode === 'classic' ? 'classic' : 'roguelite' }));
+  on(root, '[data-coop-dish]', (e) => o.onSetCoopConfig({ runMainDish: e.dataset.coopDish as RunMainDish }));
+  on(root, '[data-coop-hearts]', (e) => o.onSetCoopConfig({ runMaxHearts: Number(e.dataset.coopHearts) === 1 ? 1 : 3 }));
 
   const input = root.querySelector<HTMLInputElement>('.code-input');
   const submitJoin = (): void => {
@@ -933,6 +984,92 @@ export function buildRunEndScreen(o: RunEndOptions): HTMLElement {
   );
   on(root, '[data-act="retry"]', () => o.onRetry());
   on(root, '[data-act="menu"]', () => o.onMenu());
+  return root;
+}
+
+/* ---------- Phase 6B: PlateUp! Day 3/6/9/12 Card Pick Screen ---------- */
+
+export interface CardPickOptions {
+  run: RunState;
+  coopRole: CoopRole;
+  onSelectCard: (cardId: RunCardId) => void;
+}
+
+function getRunCardIcon(id: RunCardId): string {
+  switch (id) {
+    case 'side_salad':
+      return getRecipeIcon('salad');
+    case 'side_soup':
+      return getRecipeIcon('soup');
+    case 'messy_eaters':
+      return ICONS.mop;
+    case 'double_booking':
+      return ICONS.phone;
+    case 'rush_hour':
+      return ICONS.clock;
+    case 'impatient_guests':
+      return ICONS.warning;
+    case 'generous_tips':
+      return ICONS.coin;
+    case 'fast_eaters':
+      return ICONS.dash;
+    default:
+      return ICONS.card;
+  }
+}
+
+export function buildCardPickScreen(o: CardPickOptions): HTMLElement {
+  const { run, coopRole } = o;
+  const isGuest = coopRole === 'guest';
+  const cards: RunCardDefinition[] = run.pendingCards
+    .slice(0, 2)
+    .map((id) => RUN_CARDS.find((c: RunCardDefinition) => c.id === id))
+    .filter((c): c is RunCardDefinition => Boolean(c));
+
+  const cardHtml = cards
+    .map((c) => {
+      const isMenu = c.category === 'menu';
+      const catLabel = isMenu ? 'Menü Kartı' : 'Kural Kartı';
+      return `<div class="run-card ${isMenu ? 'menu' : 'rule'}">
+        <div class="run-card-head">
+          <i class="ico sm">${ICONS.card}</i>
+          <span>${catLabel}</span>
+        </div>
+        <div class="run-card-body">
+          <div class="run-card-ico">${getRunCardIcon(c.id)}</div>
+          <div class="run-card-title">${escapeHtml(c.title)}</div>
+          <div class="run-card-sub">${escapeHtml(c.subtitle)}</div>
+          <div class="run-card-badge">${escapeHtml(c.badge)}</div>
+        </div>
+        ${
+          isGuest
+            ? ''
+            : `<button type="button" class="big-btn run-card-btn" data-card="${c.id}"><i class="ico">${ICONS.check}</i><span>Bu Kartı Seç</span></button>`
+        }
+      </div>`;
+    })
+    .join('');
+
+  const guestBanner = isGuest
+    ? `<div class="wait-pill card-pick-wait"><i class="ico sm">${ICONS.card}</i><span>Şef 1 kart seçiyor...</span></div>`
+    : '';
+
+  const root = make(
+    'menu-card screen wide card-pick-screen',
+    `<div class="scr-top">
+      <div class="menu-title"><i class="ico chef">${ICONS.card}</i><h1>Gün ${run.day} &middot; Kart Seçimi</h1></div>
+      <div class="scr-tools">
+        <div class="pill"><i class="ico sm">${ICONS.blueprint}</i><span>Gün ${run.day} / ${run.maxDays}</span></div>
+        <div class="pill prep-hearts-pill" aria-label="Kalpler">${renderHeartsHtml(run.hearts, run.maxHearts)}</div>
+      </div>
+    </div>
+    <div class="card-pick-grid">${cardHtml}</div>
+    ${guestBanner}`,
+  );
+
+  if (!isGuest) {
+    on(root, '[data-card]', (e) => o.onSelectCard(e.dataset.card as RunCardId));
+  }
   return root;
 }
 
