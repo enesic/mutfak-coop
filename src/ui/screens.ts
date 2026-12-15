@@ -12,10 +12,12 @@
   PlayerProgress,
   RecipeId,
   RestaurantCustomization,
+  RunMainDish,
+  RunState,
   UpgradeDefinition,
   UpgradeId,
 } from '../types/game';
-import { ICONS, getApplianceIcon, getIngredientIcon, getRecipeIcon, getUpgradeIcon } from './icons';
+import { ICONS, getApplianceIcon, getBlueprintIcon, getIngredientIcon, getRecipeIcon, getUpgradeIcon } from './icons';
 
 export interface RecipeStep {
   icon: string;
@@ -65,12 +67,32 @@ export const RECIPE_VIEWS: Record<RecipeId, RecipeView> = {
     name: 'Izgara Biftek',
     steps: [{ icon: ing('steak', 'cooked'), label: 'Bifteği pişir' }],
   },
+  steak_rare: {
+    name: 'Biftek (Az)',
+    steps: [{ icon: ing('steak_rare', 'cooked'), label: 'Az pişir' }],
+  },
+  steak_medium: {
+    name: 'Biftek (Orta)',
+    steps: [{ icon: ing('steak_medium', 'cooked'), label: 'Orta pişir' }],
+  },
+  steak_well: {
+    name: 'Biftek (İyi)',
+    steps: [{ icon: ing('steak_well', 'cooked'), label: 'İyi pişir' }],
+  },
   pizza: {
     name: 'Odun Ateşi Pizza',
     steps: [
       { icon: ing('dough', 'chopped'), label: 'Hamuru aç' },
       { icon: ing('tomato', 'chopped'), label: 'Domates doğra' },
       { icon: ing('cheese', 'chopped'), label: 'Peynir doğra' },
+    ],
+  },
+  pie: {
+    name: 'Etli Turta',
+    steps: [
+      { icon: ing('dough', 'chopped'), label: 'Hamuru aç' },
+      { icon: ing('meat', 'chopped'), label: 'Eti doğra' },
+      { icon: ICONS.flame, label: 'Ocakta pişir' },
     ],
   },
 };
@@ -102,6 +124,7 @@ export interface MenuOptions {
   selected: number;
   onSelect: (id: number) => void;
   onPlay: (id: number) => void;
+  onOpenRunSetup: () => void;
   onShop: () => void;
   onCoop: () => void;
   onRecipes: () => void;
@@ -138,6 +161,7 @@ export function buildMenuScreen(o: MenuOptions): HTMLElement {
         <div class="scr-tools">
           <div class="pill"><i class="ico">${ICONS.coin}</i><span>${Math.round(o.progress.coins)}</span></div>
           <button type="button" class="icon-btn" data-act="sound" aria-label="Ses"><i class="ico">${o.progress.soundEnabled ? ICONS.soundOn : ICONS.soundOff}</i></button>
+          <button type="button" class="small-btn plateup-btn" data-act="run-setup"><i class="ico sm">${ICONS.blueprint}</i><span>PlateUp! 15 Gün</span></button>
           <button type="button" class="small-btn" data-act="recipes"><i class="ico sm">${ICONS.book}</i><span>Tarifler</span></button>
           <button type="button" class="small-btn design-btn" data-act="design"><i class="ico sm">${ICONS.paint}</i><span>Tasarla</span></button>
           <button type="button" class="small-btn" data-act="shop"><i class="ico sm">${ICONS.shop}</i><span>Yükseltmeler</span></button>
@@ -149,6 +173,7 @@ export function buildMenuScreen(o: MenuOptions): HTMLElement {
   );
   on(root, '.lvl-card', (e) => o.onSelect(Number(e.dataset.id)));
   on(root, '[data-act="play"]', () => o.onPlay(o.selected));
+  on(root, '[data-act="run-setup"]', () => o.onOpenRunSetup());
   on(root, '[data-act="recipes"]', () => o.onRecipes());
   on(root, '[data-act="design"]', () => o.onDesign());
   on(root, '[data-act="shop"]', () => o.onShop());
@@ -442,7 +467,17 @@ const RECIPE_GUIDES: RecipeGuide[] = [
     id: 'steak',
     reward: 55,
     flow: [
-      { icon: ing('steak', 'raw'), label: 'Çiğ Et' },
+      { icon: ing('steak_rare', 'cooked'), label: 'Az' },
+      { icon: ing('steak_medium', 'cooked'), label: 'Orta' },
+      { icon: ing('steak_well', 'cooked'), label: 'İyi' },
+    ],
+  },
+  {
+    id: 'pie',
+    reward: 75,
+    flow: [
+      { icon: ing('dough', 'chopped'), label: 'Hamur' },
+      { icon: ing('meat', 'chopped'), label: 'Doğranmış Et' },
       { icon: ICONS.flame, label: 'Ocak' },
       { icon: ICONS.plate, label: 'Tabak' },
     ],
@@ -511,9 +546,9 @@ export function buildRecipeBookScreen(o: RecipeBookOptions): HTMLElement {
     </div>
     <div class="rbook-grid">${cards}</div>
     <div class="rbook-tips">
-      <div class="tip-pill"><i class="ico sm">${ICONS.warning}</i><span>Ocakta yanma uyarısı &rarr; hemen al, yanarsa</span><i class="ico sm">${ICONS.trash}</i><span>Çöp</span></div>
-      <div class="tip-pill"><i class="ico sm">${ICONS.customer}</i><span>Yemeği doğrudan müşterinin masasına servis et</span></div>
-      <div class="tip-pill"><i class="ico sm">${ICONS.dirtyPlate}</i><span>Masadaki kirli tabağı al &rarr;</span><i class="ico sm">${ICONS.water}</i><span>Lavaboda yıka</span></div>
+      <div class="tip-pill"><i class="ico sm">${ICONS.flame}</i><span>Biftek Pişme: <b class="dp-txt rare">Az</b> &rarr; <b class="dp-txt medium">Orta</b> &rarr; <b class="dp-txt well">İyi</b></span></div>
+      <div class="tip-pill"><i class="ico sm">${ICONS.question}</i><span>Müşteride <b>?</b> çıkınca masaya yaklaşıp sipariş al</span></div>
+      <div class="tip-pill"><i class="ico sm">${ICONS.dirtyPlate}</i><span>Kirli tabağı al &rarr;</span><i class="ico sm">${ICONS.water}</i><span>Lavaboda yıka</span></div>
     </div>`,
   );
   on(root, '[data-act="close"]', () => o.onClose());
@@ -708,6 +743,196 @@ export function buildDesignerScreen(o: DesignerOptions): HTMLElement {
     o.onUpdateCustomization({ chefs: next });
   });
 
+  return root;
+}
+
+/* ---------- Phase 6A: PlateUp! 15-Day Roguelite Launcher, Live Prep & Run End ---------- */
+
+export interface RunSetupOptions {
+  selectedDish: RunMainDish;
+  selectedHearts: 1 | 3;
+  onSelectDish: (dish: RunMainDish) => void;
+  onSelectHearts: (hearts: 1 | 3) => void;
+  onStart: (mainDish: RunMainDish, maxHearts: 1 | 3) => void;
+  onBack: () => void;
+}
+
+const RUN_DISH_CHOICES: { id: RunMainDish; name: string; sub: string; icon: string }[] = [
+  { id: 'steak', name: 'Izgara Biftek', sub: 'Az / Orta / İyi', icon: getRecipeIcon('steak_medium') },
+  { id: 'pie', name: 'Etli Turta', sub: 'Hamur + Doğranmış Et', icon: getRecipeIcon('pie') },
+  { id: 'burger', name: 'Klasik Burger', sub: 'Ekmek + Köfte + Marul', icon: getRecipeIcon('burger') },
+  { id: 'pizza', name: 'Odun Ateşi Pizza', sub: 'Hamur + Domates + Peynir', icon: getRecipeIcon('pizza') },
+  { id: 'salad', name: 'Taze Salata', sub: 'Marul + Domates', icon: getRecipeIcon('salad') },
+  { id: 'soup', name: 'Domates Çorbası', sub: '3× Domates · Tencere', icon: getRecipeIcon('soup') },
+];
+
+export function renderHeartsHtml(hearts: number, maxHearts: number): string {
+  let out = '';
+  for (let i = 0; i < maxHearts; i++) {
+    out += `<i class="ico heart-ico">${i < hearts ? ICONS.heart : ICONS.heartEmpty}</i>`;
+  }
+  return out;
+}
+
+export function buildRunSetupScreen(o: RunSetupOptions): HTMLElement {
+  const dishCards = RUN_DISH_CHOICES.map(
+    (d) => `<button type="button" class="dish-card${o.selectedDish === d.id ? ' sel' : ''}" data-dish="${d.id}">
+      <span class="dish-ico">${d.icon}</span>
+      <span class="dish-name">${d.name}</span>
+      <span class="dish-sub">${d.sub}</span>
+    </button>`,
+  ).join('');
+
+  const root = make(
+    'menu-card screen wide run-setup-screen',
+    `<div class="scr-top">
+      <div class="menu-title"><i class="ico chef">${ICONS.blueprint}</i><h1>PlateUp! 15 Gün</h1></div>
+      <div class="scr-tools">
+        <span class="run-tagline">Ana yemeğini seç &middot; 15 günü tamamla &middot; Franchise kazan!</span>
+        <button type="button" class="small-btn" data-act="back"><i class="ico sm">${ICONS.back}</i><span>Geri</span></button>
+      </div>
+    </div>
+    <div class="dish-grid">${dishCards}</div>
+    <div class="run-setup-bottom">
+      <div class="diff-row">
+        <button type="button" class="diff-btn${o.selectedHearts === 3 ? ' sel' : ''}" data-hearts="3">
+          <span class="diff-hearts">${renderHeartsHtml(3, 3)}</span>
+          <span class="diff-lbl">Rahat &middot; 3 Kalp</span>
+        </button>
+        <button type="button" class="diff-btn classic${o.selectedHearts === 1 ? ' sel' : ''}" data-hearts="1">
+          <span class="diff-hearts">${renderHeartsHtml(1, 1)}</span>
+          <span class="diff-lbl">Klasik PlateUp! &middot; 1 Hak</span>
+        </button>
+      </div>
+      <button type="button" class="big-btn run-open-btn" data-act="start-run"><i class="ico">${ICONS.play}</i><span>Restoranı Aç (Gün 1)</span></button>
+    </div>`,
+  );
+
+  on(root, '.dish-card', (e) => o.onSelectDish(e.dataset.dish as RunMainDish));
+  on(root, '.diff-btn', (e) => o.onSelectHearts(Number(e.dataset.hearts) === 1 ? 1 : 3));
+  on(root, '[data-act="start-run"]', () => o.onStart(o.selectedDish, o.selectedHearts));
+  on(root, '[data-act="back"]', () => o.onBack());
+  return root;
+}
+
+export interface PrepOverlayOptions {
+  run: RunState;
+  onBeginDay: () => void;
+  onBuyBlueprint: (offerId: string) => void;
+  onRerollBlueprints: () => void;
+  onStoreBlueprintInCabinet: (offerId: string) => void;
+  onBuyCabinetBlueprint: () => void;
+  onBackToMenu: () => void;
+}
+
+export function buildPrepOverlay(o: PrepOverlayOptions): HTMLElement {
+  const { run } = o;
+  const placing = run.pendingPlacement !== null;
+  const topBar = `<div class="prep-bar prep-top">
+    <div class="prep-top-left">
+      <div class="prep-day-pill"><i class="ico sm">${ICONS.blueprint}</i><span>Hazırlık Fazı &middot; Gün ${run.day} / ${run.maxDays}</span></div>
+      <div class="pill prep-hearts-pill" aria-label="Kalpler">${renderHeartsHtml(run.hearts, run.maxHearts)}</div>
+      <div class="pill prep-coin-pill"><i class="ico sm">${ICONS.coin}</i><span>${Math.round(run.runCoins)}</span></div>
+    </div>
+    <div class="prep-top-right">
+      <button type="button" class="icon-btn" data-act="menu" aria-label="Menü" title="Menüye Dön"><i class="ico">${ICONS.back}</i></button>
+      <button type="button" class="big-btn prep-start-btn" data-act="begin-day" ${placing ? 'disabled' : ''}><i class="ico">${ICONS.play}</i><span>Gün ${run.day}'i Başlat</span></button>
+    </div>
+  </div>`;
+
+  const placeBanner = run.pendingPlacement
+    ? `<div class="prep-place-banner"><i class="ico sm">${getBlueprintIcon(run.pendingPlacement)}</i><span>Yerleştirmek için 3D mutfakta uygun karoya dokun!</span></div>`
+    : '';
+
+  const envCards = run.blueprints
+    .slice(0, 3)
+    .map((bp) => {
+      const canBuy = !bp.purchased && !placing && run.runCoins >= bp.cost;
+      const canStore = !bp.purchased && !placing;
+      return `<div class="bp-env-card${bp.purchased ? ' bought' : ''}">
+        <div class="bp-env-head">
+          <span class="bp-env-ico">${getBlueprintIcon(bp.kind)}</span>
+          <div class="bp-env-meta">
+            <span class="bp-env-name">${escapeHtml(bp.name)}</span>
+            <span class="bp-env-cost"><i class="ico xs">${ICONS.coin}</i>${bp.cost}</span>
+          </div>
+        </div>
+        <div class="bp-env-actions">
+          ${
+            bp.purchased
+              ? '<span class="bp-bought-tag">Alındı</span>'
+              : `<button type="button" class="small-btn bp-buy-btn" data-buy="${escapeHtml(bp.id)}" ${canBuy ? '' : 'disabled'}><span>Al</span></button>
+                 <button type="button" class="icon-btn bp-cab-btn" data-store="${escapeHtml(bp.id)}" ${canStore ? '' : 'disabled'} title="Dolaba Koy" aria-label="Dolaba Koy"><i class="ico sm">${ICONS.cabinet}</i></button>`
+          }
+        </div>
+      </div>`;
+    })
+    .join('');
+
+  const cb = run.cabinetBlueprint;
+  const canBuyCab = cb !== null && !placing && run.runCoins >= cb.cost;
+  const cabinetHtml = `<div class="bp-cabinet-slot${cb ? ' has-item' : ''}">
+    <div class="bp-cab-head"><i class="ico sm">${ICONS.cabinet}</i><span>Dolap</span></div>
+    ${
+      cb
+        ? `<div class="bp-cab-body">
+            <span class="bp-cab-ico">${getBlueprintIcon(cb.kind)}</span>
+            <span class="bp-cab-name">${escapeHtml(cb.name)}</span>
+            <button type="button" class="small-btn bp-buy-btn" data-act="buy-cab" ${canBuyCab ? '' : 'disabled'}><i class="ico xs">${ICONS.coin}</i><span>${cb.cost} Al</span></button>
+          </div>`
+        : '<div class="bp-cab-empty">Boş</div>'
+    }
+  </div>`;
+
+  const canReroll = !placing && run.runCoins >= run.rerollCost;
+  const rerollHtml = `<button type="button" class="small-btn prep-reroll-btn" data-act="reroll" ${canReroll ? '' : 'disabled'}>
+    <i class="ico sm">${ICONS.reroll}</i>
+    <span class="reroll-txt">Yenile</span>
+    <span class="reroll-cost"><i class="ico xs">${ICONS.coin}</i>${run.rerollCost}</span>
+  </button>`;
+
+  const bottomBar = `<div class="prep-bar prep-bottom">
+    <div class="bp-env-row">${envCards}</div>
+    <div class="prep-bottom-side">${cabinetHtml}${rerollHtml}</div>
+  </div>`;
+
+  const root = make('prep-shell', `${topBar}${placeBanner}${bottomBar}`);
+  on(root, '[data-act="begin-day"]', () => o.onBeginDay());
+  on(root, '[data-act="menu"]', () => o.onBackToMenu());
+  on(root, '[data-buy]', (e) => o.onBuyBlueprint(e.dataset.buy ?? ''));
+  on(root, '[data-store]', (e) => o.onStoreBlueprintInCabinet(e.dataset.store ?? ''));
+  on(root, '[data-act="buy-cab"]', () => o.onBuyCabinetBlueprint());
+  on(root, '[data-act="reroll"]', () => o.onRerollBlueprints());
+  return root;
+}
+
+export interface RunEndOptions {
+  victory: boolean;
+  run: RunState;
+  onRetry: () => void;
+  onMenu: () => void;
+}
+
+export function buildRunEndScreen(o: RunEndOptions): HTMLElement {
+  const { victory, run } = o;
+  const title = victory ? `FRANCHISE KAZANDINIZ! (${run.maxDays}/${run.maxDays} Gün)` : 'Restoran Kapandı!';
+  const icon = victory ? ICONS.trophy : ICONS.warning;
+  const root = make(
+    `menu-card screen summary run-end-screen${victory ? ' franchise-card' : ''}`,
+    `<div class="menu-title"><i class="ico chef">${icon}</i><h1>${title}</h1></div>
+    <div class="sum-grid run-end-grid">
+      <div class="sum-item"><i class="ico">${ICONS.blueprint}</i><b>Gün ${run.day} / ${run.maxDays}</b><span>Ulaşılan Gün</span></div>
+      <div class="sum-item ok"><i class="ico">${ICONS.customer}</i><b>${run.customersServed}</b><span>Servis Edilen Müşteri</span></div>
+      <div class="sum-item gold"><i class="ico">${ICONS.coin}</i><b>${Math.round(run.runCoins)}</b><span>Kasa</span></div>
+      <div class="sum-item"><div class="run-end-hearts">${renderHeartsHtml(run.hearts, run.maxHearts)}</div><span>Kalan Kalp</span></div>
+    </div>
+    <div class="btn-row">
+      <button type="button" class="small-btn" data-act="menu"><i class="ico sm">${ICONS.back}</i><span>Menü</span></button>
+      <button type="button" class="big-btn restart-btn" data-act="retry"><i class="ico">${ICONS.replay}</i><span>${victory ? 'Yeni Franchise' : 'Yeniden Dene'}</span></button>
+    </div>`,
+  );
+  on(root, '[data-act="retry"]', () => o.onRetry());
+  on(root, '[data-act="menu"]', () => o.onMenu());
   return root;
 }
 

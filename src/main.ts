@@ -20,6 +20,16 @@ import {
   stepSimulation
 } from './game/simulation';
 import {
+  beginRunDay,
+  buyBlueprint,
+  buyCabinetBlueprint,
+  placeRunBlueprintAt,
+  rerollRunBlueprints,
+  startRogueliteRun,
+  storeBlueprintInCabinet,
+  swapRunStations
+} from './game/roguelite';
+import {
   APPLIANCES,
   UPGRADES,
   buyAppliance,
@@ -39,6 +49,7 @@ import type {
   GameState,
   PlayerInput,
   RestaurantCustomization,
+  RunMainDish,
   StationState,
   UpgradeId
 } from './types/game';
@@ -85,6 +96,8 @@ function getStationTurkishLabel(station: StationState | null | undefined): strin
       return 'Giriş Kapısı';
     case 'plant':
       return 'Salon Bitkisi';
+    case 'booking_desk':
+      return 'Çağrı Masası';
     case 'crate': {
       switch (station.crateIngredient) {
         case 'lettuce':
@@ -100,7 +113,12 @@ function getStationTurkishLabel(station: StationState | null | undefined): strin
         case 'dough':
           return 'Hamur Kasası';
         case 'steak':
+        case 'steak_rare':
+        case 'steak_medium':
+        case 'steak_well':
           return 'Biftek Kasası';
+        case 'pie':
+          return 'Turta Kasası';
         default:
           return 'Malzeme Kasası';
       }
@@ -158,6 +176,7 @@ function bootstrap(): void {
 
   const startSoloLevel = (levelId: number): void => {
     sound.unlock();
+    state.run = undefined;
     removePlayer(state, GUEST_PLAYER_ID);
     startGame(state, levelId, progress.upgrades, progress.customization);
     input.setVisible(true);
@@ -167,10 +186,28 @@ function bootstrap(): void {
     sound.unlock();
     const lobby = room.getState();
     if (lobby.role !== 'host') return;
+    state.run = undefined;
     addPlayer(state, GUEST_PLAYER_ID, lobby.guestName ?? 'Şef 2', 1);
     startGame(state, levelId, progress.upgrades, progress.customization);
     room.startMatch(state);
     input.setVisible(true);
+  };
+
+  const startRunMode = (mainDish: RunMainDish, maxHearts: 1 | 3): void => {
+    sound.unlock();
+    const lobby = room.getState();
+    if (lobby.role === 'host') {
+      addPlayer(state, GUEST_PLAYER_ID, lobby.guestName ?? 'Şef 2', 1);
+    } else {
+      removePlayer(state, GUEST_PLAYER_ID);
+    }
+    startRogueliteRun(state, mainDish, maxHearts, progress.upgrades, progress.customization);
+    selectedDesignTile = null;
+    scene.setDesignSelection(null);
+    input.setVisible(false);
+    if (lobby.role === 'host') {
+      room.startMatch(state);
+    }
   };
 
   const clearDesignSelection = (errorMessage: string | null = null, keepPlacement = false): void => {
@@ -232,6 +269,7 @@ function bootstrap(): void {
       if (lobby.role !== 'solo') {
         void room.leaveRoom();
       }
+      state.run = undefined;
       removePlayer(state, GUEST_PLAYER_ID);
       state.phase = 'menu';
       input.setVisible(false);
@@ -387,11 +425,108 @@ function bootstrap(): void {
       applyCustomizationPreview(state, designLevelId, progress.customization);
       clearDesignSelection(null);
       sound.play('drop');
+    },
+    onStartRun: (mainDish: RunMainDish, maxHearts: 1 | 3) => {
+      startRunMode(mainDish, maxHearts);
+    },
+    onBeginRunDay: () => {
+      sound.unlock();
+      selectedDesignTile = null;
+      scene.setDesignSelection(null);
+      beginRunDay(state);
+      input.setVisible(true);
+      if (room.getState().role === 'host') {
+        room.publishState(state, []);
+      }
+      sound.play('serve_ok');
+    },
+    onBuyBlueprint: (offerId: string) => {
+      sound.unlock();
+      if (buyBlueprint(state, offerId)) {
+        sound.play('serve_ok');
+        if (room.getState().role === 'host') room.publishState(state, []);
+      } else {
+        sound.play('serve_wrong');
+      }
+    },
+    onRerollBlueprints: () => {
+      sound.unlock();
+      if (rerollRunBlueprints(state)) {
+        sound.play('pickup');
+        if (room.getState().role === 'host') room.publishState(state, []);
+      } else {
+        sound.play('serve_wrong');
+      }
+    },
+    onStoreBlueprintInCabinet: (offerId: string) => {
+      sound.unlock();
+      if (storeBlueprintInCabinet(state, offerId)) {
+        sound.play('pickup');
+        if (room.getState().role === 'host') room.publishState(state, []);
+      } else {
+        sound.play('serve_wrong');
+      }
+    },
+    onBuyCabinetBlueprint: () => {
+      sound.unlock();
+      if (buyCabinetBlueprint(state)) {
+        sound.play('serve_ok');
+        if (room.getState().role === 'host') room.publishState(state, []);
+      } else {
+        sound.play('serve_wrong');
+      }
     }
   });
 
-  // 3D Canvas Tap-to-Swap & Blueprint Placement in Restaurant Layout Designer
+  // 3D Canvas Tap-to-Swap & Blueprint Placement in Restaurant Layout Designer & Prep Phase
   canvas.addEventListener('pointerdown', (ev: PointerEvent) => {
+    // Live Roguelite Prep Phase: place bought blueprints or rearrange kitchen live
+    if (hud.isPrepPhaseInteractive() && state.run?.active) {
+      sound.unlock();
+      const hit = scene.pickTileAt(ev.clientX, ev.clientY);
+      if (!hit) {
+        selectedDesignTile = null;
+        scene.setDesignSelection(null);
+        return;
+      }
+      if (state.run.pendingPlacement) {
+        const res = placeRunBlueprintAt(state, hit.gx, hit.gz);
+        if (res.ok) {
+          sound.play('serve_ok');
+          if (room.getState().role === 'host') room.publishState(state, []);
+        } else {
+          sound.play('serve_wrong');
+        }
+        return;
+      }
+      if (!selectedDesignTile) {
+        selectedDesignTile = hit;
+        scene.setDesignSelection(hit);
+        sound.play('pickup');
+        return;
+      }
+      if (selectedDesignTile.gx === hit.gx && selectedDesignTile.gz === hit.gz) {
+        selectedDesignTile = null;
+        scene.setDesignSelection(null);
+        sound.play('drop');
+        return;
+      }
+      const swapped = swapRunStations(
+        state,
+        selectedDesignTile.gx,
+        selectedDesignTile.gz,
+        hit.gx,
+        hit.gz
+      );
+      selectedDesignTile = null;
+      scene.setDesignSelection(null);
+      sound.play(swapped.ok ? 'serve_ok' : 'serve_wrong');
+      if (swapped.ok && room.getState().role === 'host') {
+        room.publishState(state, []);
+      }
+      return;
+    }
+
     if (!hud.isLayoutDesignerOpen()) return;
     sound.unlock();
 
@@ -609,7 +744,14 @@ function bootstrap(): void {
         lastPhase = state.phase;
       }
 
-      if (lobby.role === 'host' && (state.phase === 'playing' || state.phase === 'ended')) {
+      if (
+        lobby.role === 'host' &&
+        (state.phase === 'playing' ||
+          state.phase === 'ended' ||
+          state.phase === 'prep' ||
+          state.phase === 'gameover' ||
+          state.phase === 'franchise')
+      ) {
         room.publishState(state, sfxList);
       }
     }

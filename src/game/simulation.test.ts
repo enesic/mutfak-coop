@@ -27,16 +27,32 @@ import {
   canAddIngredientToPlate,
   canAddToPot,
   canChop,
+  canCombineForPie,
   canCook,
   canCookPot,
   canPourPotToPlate,
   cookResult,
   createPot,
+  getNextSteakStage,
   ingredientsForRecipe,
   matchRecipe,
   pourPotToPlate,
 } from './recipes';
 import {
+  RUN_MAIN_DISHES,
+  beginRunDay,
+  buyBlueprint,
+  buyCabinetBlueprint,
+  createRunLayout,
+  generateBlueprintOffers,
+  getDayCustomerCount,
+  placeRunBlueprintAt,
+  rerollRunBlueprints,
+  startRogueliteRun,
+  storeBlueprintInCabinet,
+} from './roguelite';
+import {
+  BOOKING_DESK_BONUS,
   BURN_TIME,
   CHOP_TIME,
   CONVEYOR_TIME,
@@ -50,6 +66,7 @@ import {
   GRID_WIDTH,
   MIXER_CHOP_TIME,
   POT_COOK_TIME,
+  STEAK_STAGE_TIME,
   WASH_TIME,
   applyCustomizationPreview,
   computeEarnedStars,
@@ -159,16 +176,33 @@ function firstSeatedCustomer(state: GameState): CustomerState {
 
 // ---------------------------------------------------------------------------
 describe('recipes & pot helpers', () => {
-  it('defines all 6 recipes', () => {
-    expect(RECIPE_IDS).toEqual(['salad', 'burger', 'soup', 'cheeseburger', 'steak', 'pizza']);
+  it('defines all 10 recipes including multi-stage steaks and meat pie', () => {
+    expect(RECIPE_IDS).toEqual([
+      'salad',
+      'burger',
+      'soup',
+      'cheeseburger',
+      'steak',
+      'steak_rare',
+      'steak_medium',
+      'steak_well',
+      'pizza',
+      'pie',
+    ]);
     expect(RECIPES.salad).toMatchObject({ name: 'Taze Salata', reward: 40, timeLimit: 55 });
     expect(RECIPES.burger).toMatchObject({ name: 'Klasik Burger', reward: 65, timeLimit: 70 });
     expect(RECIPES.soup).toMatchObject({ name: 'Domates Çorbası', reward: 60, timeLimit: 68, usesPot: true });
     expect(RECIPES.cheeseburger).toMatchObject({ name: 'Peynirli Burger', reward: 85, timeLimit: 80 });
     expect(RECIPES.steak).toMatchObject({ name: 'Izgara Biftek', reward: 55, timeLimit: 60 });
+    expect(RECIPES.steak_rare).toMatchObject({ name: 'Az Pişmiş Biftek', reward: 55, timeLimit: 60 });
+    expect(RECIPES.steak_medium).toMatchObject({ name: 'Orta Pişmiş Biftek', reward: 60, timeLimit: 65 });
+    expect(RECIPES.steak_well).toMatchObject({ name: 'İyi Pişmiş Biftek', reward: 65, timeLimit: 70 });
     expect(RECIPES.pizza).toMatchObject({ name: 'Odun Ateşi Pizza', reward: 80, timeLimit: 75 });
+    expect(RECIPES.pie).toMatchObject({ name: 'Etli Turta', reward: 75, timeLimit: 72 });
     expect(ingredientsForRecipe('steak')).toEqual(['meat']);
+    expect(ingredientsForRecipe('steak_rare')).toEqual(['meat']);
     expect(ingredientsForRecipe('pizza')).toEqual(['dough', 'tomato', 'cheese']);
+    expect(ingredientsForRecipe('pie')).toEqual(['dough', 'meat']);
   });
 
   it('matches all recipes including steak and pizza', () => {
@@ -245,14 +279,22 @@ describe('recipes & pot helpers', () => {
 
     expect(canCook(ing('meat', 'chopped'))).toBe(true);
     expect(canCook(ing('meat', 'raw'))).toBe(true);
+    expect(canCook(ing('steak_rare', 'cooked'))).toBe(true);
+    expect(canCook(ing('steak_medium', 'cooked'))).toBe(true);
+    expect(canCook(ing('steak_well', 'cooked'))).toBe(false);
     expect(canCook(ing('dough', 'chopped'))).toBe(true);
     expect(canCook(ing('dough', 'raw'))).toBe(false);
+    expect(canCook(ing('pie', 'raw'))).toBe(true);
+    expect(canCook(ing('pie', 'cooked'))).toBe(false);
     expect(canCook(ing('cheese', 'chopped'))).toBe(false);
     expect(canCook(ing('steak', 'cooked'))).toBe(false);
 
-    expect(cookResult(ing('meat', 'raw'))).toEqual(ing('steak', 'cooked'));
+    expect(cookResult(ing('meat', 'raw'))).toEqual(ing('steak_rare', 'cooked'));
+    expect(cookResult(ing('steak_rare', 'cooked'))).toEqual(ing('steak_medium', 'cooked'));
+    expect(cookResult(ing('steak_medium', 'cooked'))).toEqual(ing('steak_well', 'cooked'));
     expect(cookResult(ing('meat', 'chopped'))).toEqual(ing('meat', 'cooked'));
     expect(cookResult(ing('dough', 'chopped'))).toEqual(ing('dough', 'cooked'));
+    expect(cookResult(ing('pie', 'raw'))).toEqual(ing('pie', 'cooked'));
   });
 
   it('pot helpers manage tomato filling, cooking readiness, and pouring', () => {
@@ -503,7 +545,7 @@ describe('movement & collision', () => {
 
 // ---------------------------------------------------------------------------
 describe('steak & pizza', () => {
-  it('grills raw meat directly into a steak, plates it, and burns if left', () => {
+  it('grills raw meat through rare -> medium -> well-done steak, plates it, and burns after well-done', () => {
     const s = createInitialState(1);
     startGame(s);
     const stove = stationOf(s, 'stove');
@@ -513,25 +555,25 @@ describe('steak & pizza', () => {
     step(s, { actionPressed: true });
     expect(stove.item).toEqual(ing('meat', 'raw'));
     drainSfxQueue(s);
-    idle(s, COOK_TIME - 0.3);
+    idle(s, STEAK_STAGE_TIME - 0.3);
     expect(stove.isActive).toBe(true);
     expect((stove.item as IngredientItem).ingredient).toBe('meat');
     idle(s, 0.4);
-    expect(stove.item).toEqual(ing('steak', 'cooked'));
-    expect(stove.isWarning).toBe(true);
+    expect(stove.item).toEqual(ing('steak_rare', 'cooked'));
+    expect(stove.isWarning).toBe(false);
     expect(drainSfxQueue(s)).toContain('cook_done');
 
-    // Plate it straight from the stove
+    // Plate rare steak straight from the stove
     press(s, stationOf(s, 'plate_rack'));
     expect(contextAt(s, stove)).toBe('PLATE');
     step(s, { actionPressed: true });
-    expect((p1(s).carrying as PlateItem).matchedRecipeId).toBe('steak');
+    expect((p1(s).carrying as PlateItem).matchedRecipeId).toBe('steak_rare');
     expect(stove.item).toBeNull();
 
-    // A second steak left on the stove burns
+    // A second steak left on the stove progresses rare -> medium -> well -> burnt
     stove.item = ing('meat', 'raw');
-    idle(s, COOK_TIME + BURN_TIME + 0.5);
-    expect(stove.item).toEqual(ing('steak', 'burnt'));
+    idle(s, STEAK_STAGE_TIME * 3 + BURN_TIME + 0.6);
+    expect(stove.item).toEqual(ing('steak_well', 'burnt'));
     expect(s.events.some((e) => e.type === 'item_burnt')).toBe(true);
   });
 
@@ -886,9 +928,9 @@ describe('cheeseburger, upgrades, legacy window & determinism', () => {
     expect(drainSfxQueue(s)).toContain('chop');
 
     const stove = stationOf(s, 'stove');
-    stove.item = ing('meat', 'raw');
+    stove.item = ing('meat', 'chopped');
     idle(s, COOK_TIME / 1.45 + 0.1);
-    expect(stove.item).toEqual(ing('steak', 'cooked'));
+    expect(stove.item).toEqual(ing('meat', 'cooked'));
 
     const sink = stationOf(s, 'sink');
     const rack = stationOf(s, 'plate_rack');
@@ -1214,23 +1256,23 @@ describe('Phase 5B: dash, automation appliances & blueprint shop', () => {
     startGame(s);
     const hob = stationOf(s, 'safety_hob');
 
-    // 1) Raw meat -> steak:cooked, never burns
+    // 1) Raw meat -> steak_rare -> steak_medium -> steak_well:cooked, stops safely & never burns
     p1(s).carrying = ing('meat', 'raw');
     expect(contextAt(s, hob)).toBe('COOK');
     step(s, { actionPressed: true });
     expect(hob.item).toEqual(ing('meat', 'raw'));
 
     drainSfxQueue(s);
-    idle(s, COOK_TIME + 0.1);
-    expect(hob.item).toEqual(ing('steak', 'cooked'));
+    idle(s, STEAK_STAGE_TIME * 3 + 0.3);
+    expect(hob.item).toEqual(ing('steak_well', 'cooked'));
     expect(hob.isWarning).toBe(false);
     expect(hob.burnProgress).toBe(0);
     expect(drainSfxQueue(s)).toContain('cook_done');
 
-    // Wait 3x BURN_TIME -> still cooked, never warning, never burnt!
+    // Wait 3x BURN_TIME -> still well-done cooked, never warning, never burnt!
     drainSfxQueue(s);
     idle(s, BURN_TIME * 3);
-    expect(hob.item).toEqual(ing('steak', 'cooked'));
+    expect(hob.item).toEqual(ing('steak_well', 'cooked'));
     expect(hob.isWarning).toBe(false);
     expect(hob.burnProgress).toBe(0);
     expect(drainSfxQueue(s)).not.toContain('burn');
@@ -1462,5 +1504,378 @@ describe('Phase 5B: dash, automation appliances & blueprint shop', () => {
       row.replace(/K/g, 'Z').replace(/S/g, 'F').replace(/W/g, 'H'),
     );
     expect(validateCustomLayout(automatedLvl1, lvl1)).toEqual({ valid: true });
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('Phase 6A: PlateUp! multi-stage steaks, meat pie & 15-day roguelite loop', () => {
+  it('progresses steak continuously meat:raw -> steak_rare -> steak_medium -> steak_well -> burnt (and safety_hob stops at well-done)', () => {
+    expect(getNextSteakStage(ing('meat', 'raw'))).toEqual(ing('steak_rare', 'cooked'));
+    expect(getNextSteakStage(ing('steak_rare', 'cooked'))).toEqual(ing('steak_medium', 'cooked'));
+    expect(getNextSteakStage(ing('steak_medium', 'cooked'))).toEqual(ing('steak_well', 'cooked'));
+    expect(getNextSteakStage(ing('steak_well', 'cooked'))).toBeNull();
+    expect(getNextSteakStage(ing('meat', 'chopped'))).toBeNull();
+
+    const s = createInitialState(5);
+    startGame(s);
+    const stove = stationOf(s, 'stove');
+    const hob = stationOf(s, 'safety_hob');
+
+    // Regular stove: step through all 3 stages
+    stove.item = ing('meat', 'raw');
+    drainSfxQueue(s);
+    idle(s, STEAK_STAGE_TIME + 0.05);
+    expect(stove.item).toEqual(ing('steak_rare', 'cooked'));
+    expect(stove.isWarning).toBe(false);
+    expect(drainSfxQueue(s)).toContain('cook_done');
+
+    idle(s, STEAK_STAGE_TIME + 0.05);
+    expect(stove.item).toEqual(ing('steak_medium', 'cooked'));
+    expect(stove.isWarning).toBe(false);
+    expect(drainSfxQueue(s)).toContain('cook_done');
+
+    idle(s, STEAK_STAGE_TIME + 0.05);
+    expect(stove.item).toEqual(ing('steak_well', 'cooked'));
+    expect(stove.isWarning).toBe(true);
+    expect(drainSfxQueue(s)).toContain('cook_done');
+
+    idle(s, BURN_TIME + 0.2);
+    expect(stove.item).toEqual(ing('steak_well', 'burnt'));
+    expect(drainSfxQueue(s)).toContain('burn');
+
+    // Dropping steak_rare back onto stove continues cleanly for 2.6s (does not jump instantly)
+    p1(s).carrying = ing('steak_rare', 'cooked');
+    stove.item = null;
+    expect(contextAt(s, stove)).toBe('COOK');
+    step(s, { actionPressed: true });
+    expect(stove.item).toEqual(ing('steak_rare', 'cooked'));
+    expect(stove.progress).toBeLessThan(0.05);
+    idle(s, STEAK_STAGE_TIME / 2);
+    expect(stove.item).toEqual(ing('steak_rare', 'cooked'));
+    idle(s, STEAK_STAGE_TIME / 2 + 0.15);
+    expect(stove.item).toEqual(ing('steak_medium', 'cooked'));
+
+    // Safety Hob: cooks rare -> medium -> well-done, then stops safely forever
+    hob.item = ing('meat', 'raw');
+    idle(s, STEAK_STAGE_TIME + 0.05);
+    expect(hob.item).toEqual(ing('steak_rare', 'cooked'));
+    idle(s, STEAK_STAGE_TIME + 0.05);
+    expect(hob.item).toEqual(ing('steak_medium', 'cooked'));
+    idle(s, STEAK_STAGE_TIME + 0.05);
+    expect(hob.item).toEqual(ing('steak_well', 'cooked'));
+    expect(hob.isWarning).toBe(false);
+    expect(hob.isActive).toBe(false);
+    idle(s, BURN_TIME * 3);
+    expect(hob.item).toEqual(ing('steak_well', 'cooked'));
+    expect(hob.isWarning).toBe(false);
+    expect(hob.burnProgress).toBe(0);
+  });
+
+  it('combines dough:chopped + meat:chopped into pie:raw on counter or stove, cooks -> pie:cooked, and plates as pie', () => {
+    expect(canCombineForPie(ing('dough', 'chopped'), ing('meat', 'chopped'))).toBe(true);
+    expect(canCombineForPie(ing('meat', 'chopped'), ing('dough', 'chopped'))).toBe(true);
+    expect(canCombineForPie(ing('dough', 'raw'), ing('meat', 'chopped'))).toBe(false);
+    expect(canCombineForPie(ing('dough', 'chopped'), ing('meat', 'cooked'))).toBe(false);
+    expect(canCombineForPie(plate(), ing('meat', 'chopped'))).toBe(false);
+
+    const s = createInitialState(1);
+    startRogueliteRun(s, 'pie', 3);
+    beginRunDay(s);
+
+    const board = stationOf(s, 'cutting_board');
+    const stove = stationOf(s, 'stove');
+    const counter = at(s, 0, 5);
+    expect(counter.type).toBe('counter');
+
+    // Chop dough & place on counter
+    press(s, crate(s, 'dough'));
+    press(s, board);
+    hold(s, board, CHOP_TIME + 0.1);
+    press(s, board);
+    press(s, counter);
+    expect(counter.item).toEqual(ing('dough', 'chopped'));
+
+    // Chop meat & combine onto dough on counter -> pie:raw!
+    press(s, crate(s, 'meat'));
+    press(s, board);
+    hold(s, board, CHOP_TIME + 0.1);
+    press(s, board);
+    expect(contextAt(s, counter)).toBe('PLATE');
+    step(s, { actionPressed: true });
+    expect(p1(s).carrying).toBeNull();
+    expect(counter.item).toEqual(ing('pie', 'raw'));
+
+    // Move pie:raw to stove & bake (4.5s) -> pie:cooked
+    press(s, counter);
+    expect(contextAt(s, stove)).toBe('COOK');
+    step(s, { actionPressed: true });
+    idle(s, COOK_TIME + 0.15);
+    expect(stove.item).toEqual(ing('pie', 'cooked'));
+    expect(stove.isWarning).toBe(true);
+
+    // Plate it straight from the stove -> matchedRecipeId === 'pie'
+    press(s, stationOf(s, 'plate_rack'));
+    expect(contextAt(s, stove)).toBe('PLATE');
+    step(s, { actionPressed: true });
+    expect((p1(s).carrying as PlateItem).matchedRecipeId).toBe('pie');
+    expect(stove.item).toBeNull();
+
+    // Direct combine on stove (meat:chopped on stove + dough:chopped in hand) -> COOK context -> pie:raw!
+    stove.item = ing('meat', 'chopped');
+    stove.progress = 0.5;
+    p1(s).carrying = ing('dough', 'chopped');
+    expect(contextAt(s, stove)).toBe('COOK');
+    step(s, { actionPressed: true });
+    expect(stove.item).toEqual(ing('pie', 'raw'));
+    expect(stove.progress).toBeLessThan(0.05);
+    expect(p1(s).carrying).toBeNull();
+  });
+
+  it('defines all 6 main dishes, valid 12x9 starter layouts with booking desk, and scales Day 1..15 customer counts', () => {
+    expect(RUN_MAIN_DISHES.map((d) => d.id)).toEqual(['steak', 'pie', 'burger', 'pizza', 'salad', 'soup']);
+    expect(getDayCustomerCount(1)).toBe(4);
+    expect(getDayCustomerCount(15)).toBe(18);
+    for (let d = 1; d < 15; d++) {
+      expect(getDayCustomerCount(d + 1)).toBeGreaterThanOrEqual(getDayCustomerCount(d));
+    }
+
+    for (const dishDef of RUN_MAIN_DISHES) {
+      const layout = createRunLayout(dishDef.id);
+      expect(layout).toHaveLength(9);
+      for (const row of layout) expect(row).toHaveLength(12);
+      const joined = layout.join('');
+      expect(joined).toContain('J'); // booking_desk
+      expect(joined.split('').filter((c) => c === 'U')).toHaveLength(2);
+      expect(joined).toContain('E');
+      expect(joined).toContain('1');
+      expect(joined).toContain('2');
+
+      const st = createInitialState(1);
+      startRogueliteRun(st, dishDef.id, 3);
+      expect(st.phase).toBe('prep');
+      expect(st.allowedRecipes).toEqual(dishDef.recipes);
+      expect(stationOf(st, 'booking_desk').type).toBe('booking_desk');
+      const pots = st.stations.filter((x) => x.item?.kind === 'pot');
+      expect(pots).toHaveLength(dishDef.id === 'soup' ? 1 : 0);
+    }
+  });
+
+  it('runs Roguelite Take Order (?), Booking Desk (+15 coins), exact steak serving, day end -> prep, and Day 15 -> franchise', () => {
+    const s = createInitialState(1);
+    startRogueliteRun(s, 'steak', 3);
+    expect(s.phase).toBe('prep');
+    expect(s.run).toMatchObject({
+      active: true,
+      day: 1,
+      maxDays: 15,
+      mainDish: 'steak',
+      hearts: 3,
+      maxHearts: 3,
+      customersTotal: 4,
+      customersSpawned: 0,
+      customersServed: 0,
+      runCoins: 0,
+      rerollCost: 20,
+      pendingPlacement: null,
+    });
+    expect(s.run!.blueprints).toHaveLength(3);
+
+    beginRunDay(s);
+    expect(s.phase).toBe('playing');
+
+    // Booking Desk calls customer immediately & awards +15 coins and score
+    const desk = stationOf(s, 'booking_desk');
+    drainSfxQueue(s);
+    expect(contextAt(s, desk)).toBe('CALL_CUSTOMER');
+    step(s, { actionPressed: true });
+    expect(s.run!.customersSpawned).toBe(1);
+    expect(s.customers).toHaveLength(1);
+    expect(s.run!.runCoins).toBe(BOOKING_DESK_BONUS);
+    expect(s.score).toBe(BOOKING_DESK_BONUS);
+    expect(s.events.some((e) => e.type === 'order_served' && e.text.includes('+15'))).toBe(true);
+    expect(drainSfxQueue(s)).toContain('serve_ok');
+
+    // Customer walks to table and sits in seated_ordering (`?`), no OrderState yet!
+    const c0 = s.customers[0];
+    idleUntil(s, () => c0.phase === 'seated_ordering');
+    expect(s.orders).toHaveLength(0);
+    idle(s, 1.0);
+    expect(c0.patience).toBeLessThan(c0.maxPatience);
+
+    // Chef faces table -> TAKE_ORDER -> transitions to seated_waiting, resets patience, creates OrderState, plays pickup SFX
+    const table0 = tableOf(s, c0);
+    drainSfxQueue(s);
+    expect(contextAt(s, table0)).toBe('TAKE_ORDER');
+    step(s, { actionPressed: true });
+    expect(c0.phase).toBe('seated_waiting');
+    expect(c0.patience).toBeCloseTo(c0.maxPatience, 1);
+    expect(s.orders).toHaveLength(1);
+    expect(s.orders[0].customerId).toBe(c0.id);
+    expect(drainSfxQueue(s)).toContain('pickup');
+
+    // Wrong steak doneness rejected in Roguelite steak mode!
+    const wrongSteak = c0.recipeId === 'steak_rare' ? 'steak_well' : 'steak_rare';
+    p1(s).carrying = dish(wrongSteak);
+    drainSfxQueue(s);
+    press(s, table0);
+    expect(c0.phase).toBe('seated_waiting');
+    expect(drainSfxQueue(s)).toContain('serve_wrong');
+
+    // Correct steak doneness accepted -> adds reward + tip to runCoins & increments customersServed
+    const coinsBefore = s.run!.runCoins;
+    p1(s).carrying = dish(c0.recipeId);
+    press(s, table0);
+    expect(c0.phase).toBe('eating');
+    expect(s.run!.customersServed).toBe(1);
+    expect(s.run!.runCoins).toBeGreaterThan(coinsBefore + RECIPES[c0.recipeId].reward - 1);
+
+    // Save a blueprint in cabinet before finishing Day 1? Let's test cabinet persistence after Day 1 -> Day 2!
+    // Finish remaining 3 customers of Day 1 quickly
+    s.run!.customersTotal = 1; // already spawned 1 & served 1
+    idleUntil(s, () => s.phase === 'prep', 25);
+    expect(s.run!.day).toBe(2);
+    expect(s.run!.rerollCost).toBe(20);
+    expect(s.run!.blueprints).toHaveLength(3);
+
+    // Store a blueprint in cabinet on Day 2, advance through Day 15 -> 'franchise'
+    const storedId = s.run!.blueprints[0].id;
+    expect(storeBlueprintInCabinet(s, storedId)).toBe(true);
+    expect(s.run!.cabinetBlueprint?.id).toBe(storedId);
+
+    s.run!.day = 15;
+    beginRunDay(s);
+    expect(s.run!.customersTotal).toBe(18);
+    // Simulate all 18 spawned & served/left
+    s.run!.customersSpawned = 18;
+    s.customers = [];
+    step(s);
+    expect(s.phase).toBe('franchise');
+    expect(s.run!.cabinetBlueprint?.id).toBe(storedId);
+  });
+
+  it('deducts hearts on patience expiry (seated_ordering & seated_waiting) and triggers gameover at 0 hearts', () => {
+    const s = createInitialState(1);
+    startRogueliteRun(s, 'salad', 1); // Classic PlateUp! 1 heart
+    beginRunDay(s);
+
+    // Spawn customer and let them expire during seated_ordering
+    press(s, stationOf(s, 'booking_desk'));
+    const c = s.customers[0];
+    idleUntil(s, () => c.phase === 'seated_ordering');
+    c.patience = 0.01;
+    drainSfxQueue(s);
+    step(s);
+    expect(s.run!.hearts).toBe(0);
+    expect(s.phase).toBe('gameover');
+    expect(drainSfxQueue(s)).toContain('shift_end');
+
+    // Cozy 3-heart mode loses 1 heart during seated_waiting without gameover
+    startRogueliteRun(s, 'salad', 3);
+    beginRunDay(s);
+    press(s, stationOf(s, 'booking_desk'));
+    const c2 = s.customers[0];
+    idleUntil(s, () => c2.phase === 'seated_ordering');
+    press(s, tableOf(s, c2));
+    expect(c2.phase).toBe('seated_waiting');
+    c2.patience = 0.01;
+    step(s);
+    expect(s.run!.hearts).toBe(2);
+    expect(s.phase).toBe('playing');
+  });
+
+  it('supports Blueprint buy, extra_plates, reroll, cabinet persistence, and BFS-validated placement', () => {
+    // Deterministic blueprint offers
+    expect(generateBlueprintOffers(3, 0)).toEqual(generateBlueprintOffers(3, 0));
+    expect(generateBlueprintOffers(3, 0).map((b) => b.kind)).not.toEqual(
+      generateBlueprintOffers(3, 1).map((b) => b.kind),
+    );
+
+    const s = createInitialState(1);
+    startRogueliteRun(s, 'burger', 3);
+    s.run!.runCoins = 500;
+
+    // 1) Reroll deducts 20 -> 30 -> 40 and refreshes offers
+    const initialIds = s.run!.blueprints.map((b) => b.id);
+    expect(rerollRunBlueprints(s)).toBe(true);
+    expect(s.run!.runCoins).toBe(480);
+    expect(s.run!.rerollCost).toBe(30);
+    expect(s.run!.blueprints.map((b) => b.id)).not.toEqual(initialIds);
+
+    // 2) Inject controlled offers for exact tests: extra_plates, extra_table, safety_hob
+    s.run!.blueprints = [
+      { id: 'bp_plates', kind: 'extra_plates', name: 'Ekstra Tabak (+4)', description: '', cost: 70, purchased: false },
+      { id: 'bp_table', kind: 'extra_table', name: 'Ekstra Masa', description: '', cost: 80, purchased: false },
+      { id: 'bp_hob', kind: 'safety_hob', name: 'Güvenli Ocak', description: '', cost: 110, purchased: false },
+    ];
+
+    // Extra plates immediately adds +4 to plate_rack without pendingPlacement
+    const rack = stationOf(s, 'plate_rack');
+    const platesBefore = rack.plateCount;
+    expect(buyBlueprint(s, 'bp_plates')).toBe(true);
+    expect(rack.plateCount).toBe(platesBefore + 4);
+    expect(s.run!.pendingPlacement).toBeNull();
+    expect(s.run!.runCoins).toBe(410);
+
+    // Store safety_hob in cabinet
+    expect(storeBlueprintInCabinet(s, 'bp_hob')).toBe(true);
+    expect(s.run!.cabinetBlueprint).toMatchObject({ id: 'bp_hob', kind: 'safety_hob', purchased: false });
+
+    // Buy extra_table -> pendingPlacement === 'extra_table'
+    expect(buyBlueprint(s, 'bp_table')).toBe(true);
+    expect(s.run!.pendingPlacement).toBe('extra_table');
+
+    // Invalid table placements: kitchen floor (5,5), row 0 (2,0), north seat of existing table (3,0)
+    expect(placeRunBlueprintAt(s, 5, 5).ok).toBe(false);
+    expect(placeRunBlueprintAt(s, 2, 0).ok).toBe(false);
+    expect(placeRunBlueprintAt(s, 3, 0).ok).toBe(false);
+
+    // Valid table placement: dining_floor at (6, 1) with open north dining_floor (6, 0)
+    expect(placeRunBlueprintAt(s, 6, 1)).toEqual({ ok: true });
+    expect(at(s, 6, 1).type).toBe('table');
+    expect(s.run!.pendingPlacement).toBeNull();
+
+    // Buy safety_hob from cabinet!
+    expect(buyCabinetBlueprint(s)).toBe(true);
+    expect(s.run!.cabinetBlueprint).toBeNull();
+    expect(s.run!.pendingPlacement).toBe('safety_hob');
+
+    // Unreachable corner counter (0, 8) rejected by BFS! Non-counter floor (5, 5) rejected!
+    expect(placeRunBlueprintAt(s, 0, 8).ok).toBe(false);
+    expect(placeRunBlueprintAt(s, 5, 5).ok).toBe(false);
+
+    // Reachable plain counter (0, 5) succeeds!
+    expect(placeRunBlueprintAt(s, 0, 5)).toEqual({ ok: true });
+    expect(at(s, 0, 5).type).toBe('safety_hob');
+    expect(s.run!.pendingPlacement).toBeNull();
+
+    // Starting the day keeps our extra_plates (+4 = 10 total) and placed stations!
+    beginRunDay(s);
+    expect(stationOf(s, 'plate_rack').plateCount).toBe(platesBefore + 4);
+    expect(at(s, 6, 1).type).toBe('table');
+    expect(at(s, 0, 5).type).toBe('safety_hob');
+  });
+
+  it('hydrates state.run, blueprints, cabinetBlueprint, activeCards, and seated_ordering cleanly across Firebase snapshots', () => {
+    const s = createInitialState(1);
+    startRogueliteRun(s, 'steak', 3);
+    s.run!.runCoins = 125;
+    s.run!.activeCards = ['rush_hour'];
+    storeBlueprintInCabinet(s, s.run!.blueprints[0].id);
+    beginRunDay(s);
+    press(s, stationOf(s, 'booking_desk'));
+    idleUntil(s, () => s.customers[0].phase === 'seated_ordering');
+
+    const roundTrip = hydrateGameState(sanitizeForFirebase(s));
+    expect(roundTrip.run).toEqual(s.run);
+    expect(roundTrip.customers[0].phase).toBe('seated_ordering');
+
+    // Simulate Firebase dropping empty arrays & turning blueprints into object maps
+    const stripped = sanitizeForFirebase(s) as unknown as { run: Record<string, unknown> };
+    delete stripped.run.activeCards;
+    stripped.run.blueprints = { '0': s.run!.blueprints[0], '1': s.run!.blueprints[1] };
+    const hydrated = hydrateGameState(stripped);
+    expect(hydrated.run?.activeCards).toEqual([]);
+    expect(hydrated.run?.blueprints).toHaveLength(2);
+    expect(hydrated.run?.cabinetBlueprint).toEqual(s.run!.cabinetBlueprint);
   });
 });

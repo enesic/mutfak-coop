@@ -45,9 +45,11 @@ export class KitchenSceneManager {
   private levelId: number;
   private theme: FloorTheme;
   private counterStyle: CounterStyle;
+  private isRunActive: boolean;
   private lastStationCount = 0;
 
   private kitchenRoot: THREE.Group | null = null;
+  private instancedMeshes: THREE.InstancedMesh[] = [];
   private stations = new Map<string, StationVisual>();
   private stationSignatures = new Map<string, string>();
   private chefs = new Map<string, ChefVisual>();
@@ -79,6 +81,7 @@ export class KitchenSceneManager {
     this.levelId = initialState.levelId;
     this.theme = initialState.theme;
     this.counterStyle = initialState.counterStyle ?? 'oak';
+    this.isRunActive = Boolean(initialState.run?.active);
     this.lastOrdersCompleted = initialState.ordersCompleted;
 
     // Strict 60 FPS Android WebView renderer configuration
@@ -125,8 +128,10 @@ export class KitchenSceneManager {
 
   private hasLayoutChanged(state: GameState): boolean {
     const nextCounterStyle = state.counterStyle ?? 'oak';
+    const nextRunActive = Boolean(state.run?.active);
     if (
       state.levelId !== this.levelId ||
+      nextRunActive !== this.isRunActive ||
       state.theme !== this.theme ||
       nextCounterStyle !== this.counterStyle ||
       state.gridWidth !== this.gridWidth ||
@@ -143,20 +148,42 @@ export class KitchenSceneManager {
     return false;
   }
 
-  private rebuildKitchen(state: GameState): void {
+  private clearKitchenResources(): void {
+    for (const visual of this.stations.values()) {
+      if (visual.burnerMaterial) {
+        this.assets.releaseDynamicMaterial(visual.burnerMaterial);
+      }
+    }
+    for (const im of this.instancedMeshes) {
+      im.dispose();
+    }
+    this.instancedMeshes = [];
     if (this.kitchenRoot) {
       this.scene.remove(this.kitchenRoot);
       this.kitchenRoot = null;
     }
     this.stations.clear();
     this.stationSignatures.clear();
+  }
+
+  private rebuildKitchen(state: GameState): void {
+    const nextRunActive = Boolean(state.run?.active);
+    const modeOrLevelChanged =
+      state.levelId !== this.levelId || nextRunActive !== this.isRunActive;
+
+    this.clearKitchenResources();
 
     this.gridWidth = state.gridWidth;
     this.gridHeight = state.gridHeight;
     this.levelId = state.levelId;
     this.theme = state.theme;
     this.counterStyle = state.counterStyle ?? 'oak';
+    this.isRunActive = nextRunActive;
     this.lastStationCount = state.stations.length;
+    if (modeOrLevelChanged) {
+      this.lastOrdersCompleted = state.ordersCompleted;
+      this.bellBounceTimer = 0;
+    }
     for (const s of state.stations) {
       this.stationSignatures.set(s.id, this.getStationSignature(s));
     }
@@ -167,6 +194,7 @@ export class KitchenSceneManager {
     const built = buildKitchen(state, this.assets);
     this.kitchenRoot = built.root;
     this.stations = built.stations;
+    this.instancedMeshes = built.instancedMeshes;
     this.scene.add(this.kitchenRoot);
 
     this.updateCameraFraming();
@@ -336,6 +364,11 @@ export class KitchenSceneManager {
       this.bellBounceTimer = Math.max(0, this.bellBounceTimer - safeDt);
     }
     const bellBounce = this.bellBounceTimer / 0.42;
+    const isPhoneRinging = Boolean(
+      state.run?.active &&
+        state.phase === 'playing' &&
+        state.run.customersSpawned < state.run.customersTotal
+    );
 
     // 1. Update stations
     for (const station of state.stations) {
@@ -346,7 +379,8 @@ export class KitchenSceneManager {
           station,
           this.assets,
           this.elapsedTime,
-          bellBounce
+          bellBounce,
+          isPhoneRinging
         );
       }
     }
@@ -495,10 +529,7 @@ export class KitchenSceneManager {
     if (this.disposed) return;
     this.disposed = true;
 
-    if (this.kitchenRoot) {
-      this.scene.remove(this.kitchenRoot);
-      this.kitchenRoot = null;
-    }
+    this.clearKitchenResources();
     this.scene.remove(this.designHighlight);
     for (const chef of this.chefs.values()) {
       this.scene.remove(chef.root);

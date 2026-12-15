@@ -1216,3 +1216,493 @@ html, body, #app {
     font-size: 10px;
   }
 }
+
+/* ---------- Phase 6A: PlateUp! 15-Day Roguelite, ? Bubble, Doneness Pills, Prep Overlay ---------- */
+.ico.xs { width: 14px; height: 14px; }
+.ico.heart-ico { width: 20px; height: 20px; }
+
+/* Action button contexts for Take Order & Call Customer */
+.action-btn[data-ctx='TAKE_ORDER'] {
+  background: radial-gradient(circle at 35% 28%, #8cc8ff, #2b7de9);
+  color: #fff;
+}
+.action-btn[data-ctx='TAKE_ORDER'] .action-label {
+  -webkit-text-stroke: 0.8px var(--espresso);
+  paint-order: stroke fill;
+}
+.action-btn[data-ctx='CALL_CUSTOMER'] {
+  background: radial-gradient(circle at 35% 28%, #ffe78a, #3b82f6);
+  color: #fff;
+}
+.action-btn[data-ctx='CALL_CUSTOMER'] .action-label {
+  -webkit-text-stroke: 0.8px var(--espresso);
+  paint-order: stroke fill;
+}
+
+/* World-space ? order bubble & steak doneness pill */
+.cust-bubble.ordering {
+  background: #eaf4ff;
+  border-color: #2166c9;
+  box-shadow: 0 3px 0 rgba(33, 102, 201, 0.45), 0 0 0 3px rgba(47, 128, 237, 0.25);
+}
+.cust-bubble.ordering::after {
+  border-color: #2166c9;
+}
+.cust-bubble.ordering .cb-ico {
+  animation: pulse 0.9s infinite;
+}
+
+.doneness-pill {
+  display: inline-block;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.3px;
+  line-height: 1;
+  color: #fff;
+  padding: 2px 5px;
+  border-radius: 999px;
+  border: 1.5px solid var(--espresso);
+  text-transform: uppercase;
+  flex: none;
+}
+.doneness-pill.rare { background: #e6455a; }
+.doneness-pill.medium { background: #c96b2b; }
+.doneness-pill.well { background: #4a2617; }
+.cb-ico .doneness-pill {
+  position: absolute;
+  left: 50%;
+  bottom: -4px;
+  transform: translateX(-50%);
+  font-size: 8px;
+  padding: 1px 4px;
+  white-space: nowrap;
+}
+.dp-txt.rare { color: #d62d44; }
+.dp-txt.medium { color: #b85c1e; }
+.dp-txt.well { color: #4a2617; }
+
+/* Roguelite Top HUD pills */
+.run-hearts-pill {
+  gap: 2px;
+  padding: 3px 8px;
+}
+.run-cust-pill {
+  padding: 3px 10px 3px 6px;
+  font-size: clamp(12px, 1.8vw, 16px);
+}
+
+/* Start Menu PlateUp! 15-Day button */
+.plateup-btn {
+  background: linear-gradient(135deg, #ffd23f 0%, #5ea8ff 55%, #2b7de9 100%);
+  color: #fff;
+  -webkit-text-stroke: 0.8px var(--espresso);
+  paint-order: stroke fill;
+  box-shadow: 0 4px 0 var(--espresso), 0 0 0 2px rgba(43, 125, 233, 0.25);
+}
+
+/* Recipe Book: 4-col grid for 7 recipes with zero scrollbars */
+.rbook-grid {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+/* Run Setup Screen */
+.run-setup-screen {
+  gap: clamp(6px, 1.6vh, 14px);
+}
+.run-tagline {
+  font-size: 12px;
+  background: #eaf4ff;
+  border: 2px solid #2b7de9;
+  color: #1c539e;
+  border-radius: 999px;
+  padding: 3px 10px;
+}
+.dish-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.dish-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  font-family: inherit;
+  font-weight: 800;
+  color: var(--espresso);
+  background: #f6ecd7;
+  border: 3px solid var(--espresso);
+  border-radius: 14px;
+  padding: 8px 6px;
+  box-shadow: 0 4px 0 var(--espresso);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.06s, background 0.12s;
+}
+.dish-card.sel {
+  background: #e3f1ff;
+  border-color: #1f5fb8;
+  transform: translateY(-3px);
+  box-shadow: 0 7px 0 #1f5fb8, 0 0 0 3px #ffd23f;
+}
+.dish-ico {
+  width: clamp(34px, 7vh, 48px);
+  height: clamp(34px, 7vh, 48px);
+}
+.dish-name {
+  font-size: clamp(12px, 1.9vw, 15px);
+  font-weight: 900;
+  line-height: 1.1;
+}
+.dish-sub {
+  font-size: 10px;
+  opacity: 0.72;
+  line-height: 1.1;
+}
+.run-setup-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.diff-row {
+  display: flex;
+  gap: 8px;
+  flex: 1 1 auto;
+}
+.diff-btn {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-family: inherit;
+  font-weight: 900;
+  font-size: 13px;
+  color: var(--espresso);
+  background: #f6ecd7;
+  border: 3px solid var(--espresso);
+  border-radius: 12px;
+  padding: 6px 10px;
+  box-shadow: 0 4px 0 var(--espresso);
+  cursor: pointer;
+}
+.diff-btn.sel {
+  background: #fff3c4;
+  box-shadow: 0 4px 0 var(--espresso), 0 0 0 3px #2b7de9;
+}
+.diff-btn.classic.sel {
+  background: #ffe3df;
+  box-shadow: 0 4px 0 var(--espresso), 0 0 0 3px #e0432f;
+}
+.diff-hearts {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+
+/* Live Prep Phase Overlay */
+.overlay-root.active.prep-live {
+  background: none;
+  pointer-events: none;
+  padding: 0;
+  align-items: stretch;
+  justify-content: stretch;
+}
+.prep-shell {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  pointer-events: none;
+  padding: calc(var(--safe-t) + 8px) calc(var(--safe-r) + 10px) calc(var(--safe-b) + 8px) calc(var(--safe-l) + 10px);
+  box-sizing: border-box;
+  gap: 6px;
+}
+.prep-bar {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: min(98vw, 1080px);
+  background: var(--cream);
+  border: 3px solid var(--espresso);
+  border-radius: 16px;
+  padding: 6px 10px;
+  box-shadow: 0 5px 0 var(--espresso), 0 8px 18px rgba(0, 0, 0, 0.3);
+  box-sizing: border-box;
+}
+.prep-top-left, .prep-top-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.prep-day-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: linear-gradient(135deg, #2b7de9, #1f5fb8);
+  color: #fff;
+  border: 2.5px solid var(--espresso);
+  border-radius: 999px;
+  padding: 4px 12px 4px 8px;
+  font-size: clamp(12px, 1.8vw, 15px);
+  font-weight: 900;
+  box-shadow: 0 3px 0 var(--espresso);
+}
+.prep-hearts-pill {
+  gap: 2px;
+  padding: 3px 8px;
+}
+.prep-coin-pill {
+  padding: 3px 10px 3px 6px;
+  font-size: clamp(13px, 1.9vw, 17px);
+}
+.prep-start-btn {
+  font-size: clamp(14px, 2.5vh, 20px);
+  padding: 5px 18px 5px 12px;
+}
+.prep-start-btn .ico {
+  width: 22px;
+  height: 22px;
+}
+.prep-place-banner {
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: linear-gradient(135deg, #2b7de9, #1b59b0);
+  color: #fff;
+  border: 3px solid var(--espresso);
+  border-radius: 999px;
+  padding: 5px 16px;
+  font-size: clamp(12px, 1.9vw, 15px);
+  font-weight: 900;
+  box-shadow: 0 4px 0 var(--espresso), 0 8px 16px rgba(0, 0, 0, 0.3);
+  animation: pulse 1.2s infinite;
+}
+
+.prep-bottom {
+  align-items: stretch;
+  padding: 6px 8px;
+}
+.bp-env-row {
+  display: flex;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.bp-env-card {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5px;
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px) 0 0 / 12px 12px,
+    linear-gradient(90deg, rgba(255, 255, 255, 0.08) 1px, transparent 1px) 0 0 / 12px 12px,
+    linear-gradient(160deg, #3b8ef0, #1f5fb8);
+  color: #fff;
+  border: 3px solid var(--espresso);
+  border-radius: 12px;
+  padding: 6px 8px;
+  box-shadow: 0 3px 0 var(--espresso);
+}
+.bp-env-card.bought {
+  opacity: 0.55;
+  filter: grayscale(0.5);
+}
+.bp-env-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.bp-env-ico {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  background: rgba(255, 253, 247, 0.94);
+  border: 2px solid var(--espresso);
+  border-radius: 8px;
+  padding: 2px;
+  box-sizing: border-box;
+}
+.bp-env-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  flex: 1;
+}
+.bp-env-name {
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.bp-env-cost {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  color: #ffe78a;
+}
+.bp-env-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.bp-buy-btn {
+  flex: 1;
+  padding: 3px 8px;
+  font-size: 12px;
+  background: linear-gradient(#ffe27a, #ffb82e);
+}
+.bp-cab-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  flex: none;
+}
+.bp-cab-btn .ico {
+  width: 18px;
+  height: 18px;
+}
+.bp-bought-tag {
+  flex: 1;
+  text-align: center;
+  font-size: 11px;
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 8px;
+  padding: 3px 6px;
+}
+
+.prep-bottom-side {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  flex: none;
+}
+.bp-cabinet-slot {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+  width: clamp(118px, 16vw, 164px);
+  background: #e8eef5;
+  border: 3px solid var(--espresso);
+  border-radius: 12px;
+  padding: 5px 7px;
+  box-shadow: 0 3px 0 var(--espresso);
+  box-sizing: border-box;
+}
+.bp-cabinet-slot.has-item {
+  background: #dcebff;
+}
+.bp-cab-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 900;
+}
+.bp-cab-body {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.bp-cab-ico {
+  width: 24px;
+  height: 24px;
+  flex: none;
+}
+.bp-cab-name {
+  font-size: 10px;
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+.bp-cab-empty {
+  font-size: 11px;
+  opacity: 0.55;
+  text-align: center;
+  margin: auto 0;
+}
+.prep-reroll-btn {
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 10px;
+  background: linear-gradient(#d8ebff, #9ec8fa);
+  min-width: 72px;
+}
+.reroll-txt {
+  font-size: 11px;
+  line-height: 1;
+}
+.reroll-cost {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 11px;
+}
+
+/* Run End & Franchise screens */
+.run-end-grid {
+  grid-template-columns: repeat(4, 1fr);
+  margin: 6px 0;
+  gap: 8px;
+}
+.run-end-grid .sum-item {
+  min-width: 0;
+  padding: 8px 10px;
+}
+.run-end-hearts {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 30px;
+}
+.franchise-card {
+  background: linear-gradient(180deg, #fffbe6 0%, #fff1b8 100%);
+  border-color: #b87c00;
+  box-shadow: 0 8px 0 #8a5b00, 0 20px 40px rgba(0, 0, 0, 0.5);
+}
+
+@media (max-height: 460px) {
+  .run-tagline { display: none; }
+  .dish-card { padding: 4px 5px; gap: 2px; }
+  .dish-ico { width: 28px; height: 28px; }
+  .dish-name { font-size: 11px; }
+  .dish-sub { font-size: 9px; }
+  .diff-btn { font-size: 11px; padding: 4px 8px; }
+  .ico.heart-ico { width: 16px; height: 16px; }
+  .prep-shell { padding: 4px 8px; gap: 4px; }
+  .prep-bar { padding: 4px 7px; border-radius: 12px; }
+  .prep-day-pill { font-size: 11px; padding: 2px 9px 2px 6px; }
+  .prep-start-btn { font-size: 13px; padding: 3px 12px 3px 8px; }
+  .prep-place-banner { font-size: 11px; padding: 3px 12px; }
+  .bp-env-card { padding: 4px 6px; gap: 3px; }
+  .bp-env-ico { width: 24px; height: 24px; }
+  .bp-env-name { font-size: 10px; }
+  .bp-env-cost { font-size: 10px; }
+  .bp-buy-btn { font-size: 10px; padding: 2px 6px; }
+  .bp-cab-btn { width: 24px; height: 24px; }
+  .bp-cab-btn .ico { width: 14px; height: 14px; }
+  .bp-cabinet-slot { width: 122px; padding: 4px 5px; }
+  .prep-reroll-btn { min-width: 58px; padding: 3px 7px; }
+  .rbook-grid { grid-template-columns: repeat(4, 1fr); gap: 5px; }
+}

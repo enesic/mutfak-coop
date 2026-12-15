@@ -10,6 +10,7 @@ import {
   type Unsubscribe,
 } from 'firebase/database';
 import type {
+  BlueprintOffer,
   CoopLobbyState,
   CoopTransportMode,
   CustomerState,
@@ -19,6 +20,7 @@ import type {
   PlateItem,
   PlayerInput,
   PlayerState,
+  RunState,
   SfxType,
   StationState,
 } from '../types/game';
@@ -153,6 +155,8 @@ export function hydrateGameState(raw: unknown): GameState {
     isActive: Boolean(st.isActive),
   }));
 
+  const hydratedRun = hydrateRunState(s.run);
+
   return {
     gridWidth: s.gridWidth ?? 12,
     gridHeight: s.gridHeight ?? 9,
@@ -185,6 +189,7 @@ export function hydrateGameState(raw: unknown): GameState {
       non_slip_shoes: 0,
     },
     phase: s.phase ?? 'playing',
+    ...(hydratedRun ? { run: hydratedRun } : {}),
     elapsedTime: s.elapsedTime ?? 0,
     timeRemaining: s.timeRemaining ?? 0,
     dayDuration: s.dayDuration ?? 120,
@@ -213,7 +218,11 @@ function hydrateCustomers(raw: unknown): CustomerState[] {
     if (typeof c.id !== 'string' || typeof c.tableStationId !== 'string') continue;
     const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
     const phase =
-      c.phase === 'entering' || c.phase === 'seated_waiting' || c.phase === 'eating' || c.phase === 'leaving'
+      c.phase === 'entering' ||
+      c.phase === 'seated_ordering' ||
+      c.phase === 'seated_waiting' ||
+      c.phase === 'eating' ||
+      c.phase === 'leaving'
         ? c.phase
         : 'entering';
     out.push({
@@ -231,6 +240,62 @@ function hydrateCustomers(raw: unknown): CustomerState[] {
     });
   }
   return out;
+}
+
+function hydrateBlueprintOffer(raw: unknown): BlueprintOffer | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Partial<BlueprintOffer>;
+  if (typeof o.id !== 'string' || typeof o.kind !== 'string') return null;
+  return {
+    id: o.id,
+    kind: o.kind,
+    name: typeof o.name === 'string' ? o.name : '',
+    description: typeof o.description === 'string' ? o.description : '',
+    cost: typeof o.cost === 'number' && Number.isFinite(o.cost) ? o.cost : 0,
+    purchased: Boolean(o.purchased),
+  };
+}
+
+function hydrateRunState(raw: unknown): RunState | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Partial<RunState>;
+  const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+
+  const rawBlueprints = Array.isArray(r.blueprints)
+    ? r.blueprints
+    : r.blueprints && typeof r.blueprints === 'object'
+      ? Object.values(r.blueprints as Record<string, unknown>)
+      : [];
+  const blueprints: BlueprintOffer[] = [];
+  for (const entry of rawBlueprints) {
+    const bp = hydrateBlueprintOffer(entry);
+    if (bp) blueprints.push(bp);
+  }
+
+  const rawCards = Array.isArray(r.activeCards)
+    ? r.activeCards
+    : r.activeCards && typeof r.activeCards === 'object'
+      ? Object.values(r.activeCards as Record<string, unknown>)
+      : [];
+  const activeCards = rawCards.filter((c): c is string => typeof c === 'string');
+
+  return {
+    active: Boolean(r.active),
+    day: num(r.day, 1),
+    maxDays: num(r.maxDays, 15),
+    mainDish: r.mainDish ?? 'steak',
+    hearts: num(r.hearts, 3),
+    maxHearts: num(r.maxHearts, 3),
+    customersTotal: num(r.customersTotal, 4),
+    customersSpawned: num(r.customersSpawned, 0),
+    customersServed: num(r.customersServed, 0),
+    runCoins: num(r.runCoins, 0),
+    blueprints,
+    cabinetBlueprint: hydrateBlueprintOffer(r.cabinetBlueprint),
+    rerollCost: num(r.rerollCost, 20),
+    pendingPlacement: r.pendingPlacement ?? null,
+    activeCards,
+  };
 }
 
 function generateRoomCode(): string {

@@ -9,7 +9,9 @@ import type {
   LevelDefinition,
   OrderState,
   PlayerProgress,
+  RecipeId,
   RestaurantCustomization,
+  RunMainDish,
   StationState,
   UpgradeDefinition,
   UpgradeId,
@@ -20,12 +22,23 @@ import {
   buildCoopScreen,
   buildDesignerScreen,
   buildMenuScreen,
+  buildPrepOverlay,
   buildRecipeBookScreen,
+  buildRunEndScreen,
+  buildRunSetupScreen,
   buildShopScreen,
   buildSummaryScreen,
+  renderHeartsHtml,
   type DesignTab,
   type ShopTab,
 } from './screens';
+
+function donenessPillHtml(recipeId: RecipeId): string {
+  if (recipeId === 'steak_rare') return '<span class="doneness-pill rare">AZ</span>';
+  if (recipeId === 'steak_medium') return '<span class="doneness-pill medium">ORTA</span>';
+  if (recipeId === 'steak_well') return '<span class="doneness-pill well">İYİ</span>';
+  return '';
+}
 
 type Projector = (x: number, y: number, z: number) => { x: number; y: number; visible: boolean };
 
@@ -48,6 +61,12 @@ export interface HUDCallbacks {
   onSelectPlacementAppliance: (id: ApplianceId | null) => void;
   onRotateSelectedConveyor: () => void;
   onRemoveSelectedAppliance: () => void;
+  onStartRun: (mainDish: RunMainDish, maxHearts: 1 | 3) => void;
+  onBeginRunDay: () => void;
+  onBuyBlueprint: (offerId: string) => void;
+  onRerollBlueprints: () => void;
+  onStoreBlueprintInCabinet: (offerId: string) => void;
+  onBuyCabinetBlueprint: () => void;
 }
 
 interface StationOverlay {
@@ -80,10 +99,15 @@ export class GameHUD {
   private overlayRoot: HTMLElement;
   private callbacks: HUDCallbacks;
   private levelEl: HTMLDivElement;
+  private heartsEl: HTMLDivElement;
+  private custCountEl: HTMLDivElement;
+  private custCountVal: HTMLSpanElement;
+  private tipsWrapEl: HTMLSpanElement;
   private soundBtn: HTMLButtonElement;
   private coopBadge: HTMLDivElement;
   private soundOn: boolean | null = null;
-  private lastLevelId = -1;
+  private lastLevelLabel = '';
+  private lastHeartsKey = '';
   private lastCoopBadge = '';
 
   private ordersEl: HTMLDivElement;
@@ -121,6 +145,8 @@ export class GameHUD {
       <div class="hud-topright">
         <div class="hud-row">
           <div class="pill level-pill">Sv. 1</div>
+          <div class="pill run-hearts-pill hidden" aria-label="Restoran Kalpleri"></div>
+          <div class="pill run-cust-pill hidden" aria-label="Müşteri Sayacı"><i class="ico sm">${ICONS.customer}</i><span class="run-cust-val">0 / 0</span></div>
           <button type="button" class="icon-btn hud-recipes" aria-label="Tarifler" title="Tarif Kitabı"><i class="ico">${ICONS.book}</i></button>
           <button type="button" class="icon-btn hud-sound" aria-label="Ses"><i class="ico"></i></button>
           <button type="button" class="icon-btn hud-menu" aria-label="Menü"><i class="ico">${ICONS.back}</i></button>
@@ -147,6 +173,10 @@ export class GameHUD {
     this.fpsEl = q('.fps-badge');
     this.rotatePill = q('.rotate-pill');
     this.levelEl = q('.level-pill');
+    this.heartsEl = q('.run-hearts-pill');
+    this.custCountEl = q('.run-cust-pill');
+    this.custCountVal = q('.run-cust-val');
+    this.tipsWrapEl = q('.tips-wrap');
     this.soundBtn = q('.hud-sound');
     this.coopBadge = q('.coop-hud-badge');
     this.soundBtn.addEventListener('click', () => this.callbacks.onToggleSound());
@@ -193,14 +223,30 @@ export class GameHUD {
       this.recipeBookOpen = false;
       this.mode = state.phase === 'menu' && coop.role !== 'solo' ? 'coop' : 'main';
       if (wasDesign) this.callbacks.onDesignModeChange(false, this.designTab, this.designLevelId);
-      this.hudRoot.classList.toggle('hud-hidden', state.phase === 'menu');
+      this.hudRoot.classList.toggle(
+        'hud-hidden',
+        state.phase === 'menu' || state.phase === 'prep' || state.phase === 'gameover' || state.phase === 'franchise',
+      );
     }
     if (state.phase === 'menu' && coop.status === 'disconnected' && this.mode === 'main') {
       this.mode = 'coop';
     }
-    if (state.levelId !== this.lastLevelId) {
-      this.lastLevelId = state.levelId;
-      this.levelEl.textContent = `Sv. ${state.levelId}`;
+    const runActive = Boolean(state.run?.active);
+    const levelLabel = runActive && state.run ? `Gün ${state.run.day} / ${state.run.maxDays}` : `Sv. ${state.levelId}`;
+    if (levelLabel !== this.lastLevelLabel) {
+      this.lastLevelLabel = levelLabel;
+      this.levelEl.textContent = levelLabel;
+    }
+    this.heartsEl.classList.toggle('hidden', !runActive);
+    this.custCountEl.classList.toggle('hidden', !runActive);
+    this.tipsWrapEl.classList.toggle('hidden', runActive);
+    if (runActive && state.run) {
+      const hKey = `${state.run.hearts}/${state.run.maxHearts}`;
+      if (hKey !== this.lastHeartsKey) {
+        this.lastHeartsKey = hKey;
+        this.heartsEl.innerHTML = renderHeartsHtml(state.run.hearts, state.run.maxHearts);
+      }
+      this.custCountVal.textContent = `${state.run.customersServed} / ${state.run.customersTotal}`;
     }
     if (!this.selectionInit && levels.length > 0) {
       this.selectionInit = true;
@@ -219,7 +265,7 @@ export class GameHUD {
     }
     this.timeEl.textContent = fmtTime(state.timeRemaining);
     this.clockBox.classList.toggle('urgent', state.phase === 'playing' && state.timeRemaining <= 15);
-    this.scoreEl.textContent = String(Math.round(state.score));
+    this.scoreEl.textContent = String(Math.round(runActive && state.run ? state.run.runCoins : state.score));
     this.tipsEl.textContent = String(Math.round(state.tips));
     const showCombo = state.combo > 1;
     this.comboEl.classList.toggle('hidden', !showCombo);
@@ -240,10 +286,11 @@ export class GameHUD {
       for (const o of orders) {
         const r = RECIPE_VIEWS[o.recipeId];
         const badges = r.steps.map((s) => `<span class="badge" title="${s.label}">${s.icon}</span>`).join('');
+        const dp = donenessPillHtml(o.recipeId);
         const root = el(
           'div',
           'ticket',
-          `<div class="ticket-pin"></div><div class="ticket-head"><span class="ticket-dish">${getRecipeIcon(o.recipeId)}</span><span class="ticket-name">${r.name}</span></div><div class="ticket-badges">${badges}</div><div class="patience"><div class="patience-fill"></div></div>`,
+          `<div class="ticket-pin"></div><div class="ticket-head"><span class="ticket-dish">${getRecipeIcon(o.recipeId)}</span><span class="ticket-name">${r.name}</span>${dp}</div><div class="ticket-badges">${badges}</div><div class="patience"><div class="patience-fill"></div></div>`,
         );
         this.ordersEl.appendChild(root);
         this.orderEls.set(o.id, { root, fill: root.querySelector('.patience-fill') as HTMLDivElement });
@@ -312,7 +359,7 @@ export class GameHUD {
   private updateBubbles(customers: CustomerState[], project: Projector): void {
     const live = new Set<string>();
     for (const c of customers) {
-      if (c.phase !== 'seated_waiting' && c.phase !== 'eating') continue;
+      if (c.phase !== 'seated_ordering' && c.phase !== 'seated_waiting' && c.phase !== 'eating') continue;
       const p = project(c.x, 1.55, c.z);
       if (!p.visible) continue;
       live.add(c.id);
@@ -326,9 +373,17 @@ export class GameHUD {
       if (b.phase !== c.phase || b.recipe !== c.recipeId) {
         b.phase = c.phase;
         b.recipe = c.recipeId;
+        const ordering = c.phase === 'seated_ordering';
         const eating = c.phase === 'eating';
+        b.el.classList.toggle('ordering', ordering);
         b.el.classList.toggle('eating', eating);
-        b.icon.innerHTML = eating ? `${getRecipeIcon(c.recipeId)}<i class="cb-check">${ICONS.check}</i>` : getRecipeIcon(c.recipeId);
+        if (ordering) {
+          b.icon.innerHTML = ICONS.question;
+        } else if (eating) {
+          b.icon.innerHTML = `${getRecipeIcon(c.recipeId)}<i class="cb-check">${ICONS.check}</i>`;
+        } else {
+          b.icon.innerHTML = `${getRecipeIcon(c.recipeId)}${donenessPillHtml(c.recipeId)}`;
+        }
       }
       b.el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -100%)`;
       if (c.phase === 'eating') {
@@ -427,6 +482,10 @@ export class GameHUD {
     return this.mode === 'design' && this.designTab === 'layout';
   }
 
+  isPrepPhaseInteractive(): boolean {
+    return this.phase === 'prep' && !this.recipeBookOpen;
+  }
+
   setDesignFeedback(
     selectedLabel: string | null,
     errorMessage: string | null,
@@ -450,19 +509,37 @@ export class GameHUD {
     const showInGameBook = state.phase === 'playing' && this.recipeBookOpen;
     if ((state.phase === 'playing' && !showInGameBook) || !progress || !coop) {
       this.overlayRoot.innerHTML = '';
-      this.overlayRoot.classList.remove('active', 'designer-live', 'designer-peek');
+      this.overlayRoot.classList.remove('active', 'designer-live', 'designer-peek', 'prep-live');
       this.overlaySig = '';
       return;
     }
 
     const isDesign = !showInGameBook && this.mode === 'design' && state.phase === 'menu';
+    const isPrep = !showInGameBook && state.phase === 'prep' && Boolean(state.run?.active);
     const isDecorTab = isDesign && this.designTab === 'decor';
     const cust = progress.customization;
     const upg = progress.upgrades;
+    const run = state.run;
+    const runSig = run
+      ? [
+          run.active ? 1 : 0,
+          run.day,
+          run.hearts,
+          run.maxHearts,
+          Math.round(run.runCoins),
+          run.customersServed,
+          run.rerollCost,
+          run.pendingPlacement ?? '',
+          JSON.stringify(run.blueprints),
+          JSON.stringify(run.cabinetBlueprint),
+        ].join(':')
+      : '';
     const sig = [
       state.phase,
       showInGameBook ? 'in_book' : this.mode,
       this.selectedLevel,
+      this.selectedRunDish,
+      this.selectedRunHearts,
       this.shopTab,
       this.designTab,
       this.designLevelId,
@@ -489,6 +566,7 @@ export class GameHUD {
       coop.selectedLevelId,
       coop.errorMessage ?? '',
       state.phase === 'ended' ? `${state.levelId}:${state.score}:${state.tips}:${state.earnedStars}` : '',
+      runSig,
       this.levelsRef.length,
       this.appliancesRef.length,
     ].join('|');
@@ -498,6 +576,7 @@ export class GameHUD {
     this.overlayRoot.classList.add('active');
     this.overlayRoot.classList.toggle('designer-live', isDesign && this.designTab === 'layout');
     this.overlayRoot.classList.toggle('designer-peek', isDesign && this.designTab !== 'layout');
+    this.overlayRoot.classList.toggle('prep-live', isPrep);
 
     let node: HTMLElement;
     if (showInGameBook || this.mode === 'recipes') {
@@ -508,6 +587,41 @@ export class GameHUD {
           if (this.mode === 'recipes') this.setMode('main');
           else this.forceOverlay();
         },
+      });
+    } else if (isPrep && run) {
+      node = buildPrepOverlay({
+        run,
+        onBeginDay: () => this.callbacks.onBeginRunDay(),
+        onBuyBlueprint: (offerId) => this.callbacks.onBuyBlueprint(offerId),
+        onRerollBlueprints: () => this.callbacks.onRerollBlueprints(),
+        onStoreBlueprintInCabinet: (offerId) => this.callbacks.onStoreBlueprintInCabinet(offerId),
+        onBuyCabinetBlueprint: () => this.callbacks.onBuyCabinetBlueprint(),
+        onBackToMenu: () => this.callbacks.onBackToMenu(),
+      });
+    } else if ((state.phase === 'gameover' || state.phase === 'franchise') && run) {
+      node = buildRunEndScreen({
+        victory: state.phase === 'franchise',
+        run,
+        onRetry: () => this.callbacks.onStartRun(run.mainDish, run.maxHearts === 1 ? 1 : 3),
+        onMenu: () => this.callbacks.onBackToMenu(),
+      });
+    } else if (this.mode === 'run_setup' && state.phase === 'menu') {
+      node = buildRunSetupScreen({
+        selectedDish: this.selectedRunDish,
+        selectedHearts: this.selectedRunHearts,
+        onSelectDish: (dish) => {
+          this.selectedRunDish = dish;
+          this.forceOverlay();
+        },
+        onSelectHearts: (hearts) => {
+          this.selectedRunHearts = hearts;
+          this.forceOverlay();
+        },
+        onStart: (mainDish, maxHearts) => {
+          this.mode = 'main';
+          this.callbacks.onStartRun(mainDish, maxHearts);
+        },
+        onBack: () => this.setMode('main'),
       });
     } else if (isDesign) {
       node = buildDesignerScreen({
@@ -595,6 +709,7 @@ export class GameHUD {
           this.forceOverlay();
         },
         onPlay: (id) => this.callbacks.onStartLevel(id),
+        onOpenRunSetup: () => this.setMode('run_setup'),
         onRecipes: () => this.setMode('recipes'),
         onDesign: () => {
           this.designLevelId = this.selectedLevel || 1;
@@ -626,8 +741,10 @@ export class GameHUD {
     this.overlayRoot.appendChild(node);
   }
 
-  private mode: 'main' | 'shop' | 'coop' | 'recipes' | 'design' = 'main';
+  private mode: 'main' | 'shop' | 'coop' | 'recipes' | 'design' | 'run_setup' = 'main';
   private selectedLevel = 1;
+  private selectedRunDish: RunMainDish = 'steak';
+  private selectedRunHearts: 1 | 3 = 3;
   private selectionInit = false;
   private lastState: GameState | null = null;
 
@@ -642,7 +759,7 @@ export class GameHUD {
     }
   }
 
-  private setMode(m: 'main' | 'shop' | 'coop' | 'recipes' | 'design'): void {
+  private setMode(m: 'main' | 'shop' | 'coop' | 'recipes' | 'design' | 'run_setup'): void {
     const prev = this.mode;
     this.mode = m;
     if (m === 'design' && prev !== 'design') {

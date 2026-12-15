@@ -33,15 +33,19 @@ import {
   canAddIngredientToPlate,
   canAddToPot,
   canChop,
+  canCombineForPie,
   canCook,
   canCookPot,
   canPourPotToPlate,
   cookResult,
   createPot,
   emptyPot,
+  getNextSteakStage,
   isCookedStoveItem,
   pourPotToPlate,
+  recipeSatisfiesOrder,
 } from './recipes';
+import { RUN_INITIAL_REROLL_COST, generateBlueprintOffers } from './roguelite';
 import {
   UPGRADES,
   createDefaultUpgrades,
@@ -61,8 +65,10 @@ export const FACING_MIN_DOT = 0.35;
 export const CHOP_TIME = 1.5;
 export const WASH_TIME = 1.8;
 export const COOK_TIME = 4.5;
+export const STEAK_STAGE_TIME = 2.6;
 export const POT_COOK_TIME = 5.0;
 export const BURN_TIME = 6.0;
+export const BOOKING_DESK_BONUS = 15;
 export const MIXER_CHOP_TIME = 2.0;
 export const DISHWASHER_WASH_TIME = 2.2;
 export const CONVEYOR_TIME = 0.85;
@@ -308,6 +314,7 @@ export function startGame(
     players[id] = createPlayer(old.id, old.name, old.colorIndex, spawns[old.colorIndex]);
   }
   Object.assign(state, fresh, { players, phase: 'playing' as const });
+  delete state.run;
 }
 
 /**
@@ -329,6 +336,7 @@ export function applyCustomizationPreview(
     players[id] = createPlayer(old.id, old.name, old.colorIndex, spawns[old.colorIndex]);
   }
   Object.assign(state, fresh, { players, phase: prevPhase });
+  delete state.run;
 }
 
 /** Convenience helper to drain queued SFX from `state.sfxQueue`. */
@@ -399,9 +407,10 @@ function takeItem(s: StationState): ItemState | null {
 function placeItem(s: StationState, item: ItemState): void {
   s.item = item;
   resetStationWork(s);
-  // Cooked meat or cooked pot dropped back on a stove resumes its burn countdown (safety_hob keeps progress=1 safely).
+  // Cooked terminal items or cooked pot dropped back on a stove resume burn countdown (safety_hob stays safe).
+  // Multi-stage steaks that can still cook further (rare/medium) start their next stage from progress = 0.
   if (s.type === 'stove' || s.type === 'safety_hob') {
-    if (item.kind === 'ingredient' && item.prep === 'cooked') s.progress = 1;
+    if (item.kind === 'ingredient' && item.prep === 'cooked' && !canCook(item)) s.progress = 1;
     else if (item.kind === 'pot' && item.prep === 'cooked') s.progress = 1;
   }
 }
@@ -470,6 +479,9 @@ export function computeActionContext(
   switch (s.type) {
     case 'table': {
       const customer = state ? getCustomerAtTable(state, s.id) : undefined;
+      if (customer && customer.phase === 'seated_ordering') {
+        return 'TAKE_ORDER';
+      }
       if (!c) {
         // Clear a dirty plate (or any leftover) once the customer is done eating.
         if (s.item && (!customer || customer.phase === 'leaving')) return 'PICK_UP';
@@ -479,6 +491,11 @@ export function computeActionContext(
         return 'SERVE';
       }
       return 'NONE';
+    }
+    case 'booking_desk': {
+      if (!state?.run?.active) return 'NONE';
+      if (state.run.customersSpawned >= state.run.customersTotal) return 'NONE';
+      return getFreeTables(state).length > 0 ? 'CALL_CUSTOMER' : 'NONE';
     }
     case 'serving_window':
       return isCleanPlate(c) ? 'SERVE' : 'NONE';
@@ -522,6 +539,9 @@ export function computeActionContext(
     return 'DROP';
   }
   // Both hands and station occupied — check combining / plating / pouring!
+  if (s.type !== 'sink' && s.type !== 'dishwasher' && canCombineForPie(c, it)) {
+    return s.type === 'stove' || s.type === 'safety_hob' ? 'COOK' : 'PLATE';
+  }
   if (isCleanPlate(c) && it.kind === 'ingredient' && canAddIngredientToPlate(c, it)) return 'PLATE';
   if (c.kind === 'ingredient' && isCleanPlate(it) && canAddIngredientToPlate(it, c)) return 'PLATE';
   // Pot <-> chopped tomato
@@ -573,7 +593,9 @@ function servePlate(state: GameState, p: PlayerState, s: StationState): void {
   const plate = p.carrying as PlateItem;
   const recipeId = plate.matchedRecipeId;
   // The serving window only fulfils ticket orders that are not tied to a seated customer.
-  const orderIdx = recipeId ? state.orders.findIndex((o) => o.recipeId === recipeId && !o.customerId) : -1;
+  const orderIdx = recipeId
+    ? state.orders.findIndex((o) => !o.customerId && recipeSatisfiesOrder(recipeId, o.recipeId))
+    : -1;
   if (!recipeId || orderIdx < 0) {
     pushEvent(state, 'wrong_dish', recipeId ? 'Bu yemeği isteyen yok!' : 'Tabak eksik ya da yanlış!', s);
     pushSfx(state, 'serve_wrong');
@@ -596,6 +618,9 @@ function awardOrder(state: GameState, order: OrderState): number {
   state.ordersCompleted += 1;
   state.score += order.reward + tip;
   state.tips += tip;
+  if (state.run?.active) {
+    state.run.runCoins += order.reward + tip;
+  }
   state.earnedStars = computeEarnedStars(state.score, state.starThresholds);
   return tip;
 }
@@ -605,7 +630,7 @@ function serveAtTable(state: GameState, p: PlayerState, table: StationState): vo
   const plate = p.carrying;
   const customer = getCustomerAtTable(state, table.id);
   if (!isCleanPlate(plate) || !customer || customer.phase !== 'seated_waiting' || table.item) return;
-  if (plate.matchedRecipeId !== customer.recipeId) {
+  if (!recipeSatisfiesOrder(plate.matchedRecipeId, customer.recipeId)) {
     pushEvent(state, 'wrong_dish', plate.matchedRecipeId ? 'Bu yemeği istemedim!' : 'Tabak eksik ya da yanlış!', table);
     pushSfx(state, 'serve_wrong');
     return;
@@ -624,6 +649,9 @@ function serveAtTable(state: GameState, p: PlayerState, table: StationState): vo
         };
   if (orderIdx >= 0) state.orders.splice(orderIdx, 1);
   const tip = awardOrder(state, order);
+  if (state.run?.active) {
+    state.run.customersServed += 1;
+  }
   table.item = plate;
   resetStationWork(table);
   p.carrying = null;
@@ -637,6 +665,40 @@ function serveAtTable(state: GameState, p: PlayerState, table: StationState): vo
 function performAction(state: GameState, p: PlayerState, s: StationState, ctx: ActionContext): void {
   const c = p.carrying;
   switch (ctx) {
+    case 'TAKE_ORDER': {
+      if (s.type !== 'table') return;
+      const customer = getCustomerAtTable(state, s.id);
+      if (!customer || customer.phase !== 'seated_ordering') return;
+      customer.phase = 'seated_waiting';
+      customer.patience = customer.maxPatience;
+      const recipe = RECIPES[customer.recipeId];
+      state.orders.push({
+        id: `order_${customer.id}`,
+        recipeId: customer.recipeId,
+        timeLeft: customer.patience,
+        maxTime: customer.maxPatience,
+        reward: recipe.reward,
+        customerId: customer.id,
+        tableStationId: customer.tableStationId,
+      });
+      pushSfx(state, 'pickup');
+      return;
+    }
+    case 'CALL_CUSTOMER': {
+      if (s.type !== 'booking_desk' || !state.run?.active) return;
+      if (state.run.customersSpawned >= state.run.customersTotal) return;
+      const free = getFreeTables(state);
+      if (free.length === 0) return;
+      const idx = state.run.customersSpawned;
+      const table = free[hash32(idx * 31 + 7 + state.run.day * 13) % free.length];
+      spawnCustomer(state, table, idx);
+      state.run.customersSpawned += 1;
+      state.run.runCoins += BOOKING_DESK_BONUS;
+      state.score += BOOKING_DESK_BONUS;
+      pushEvent(state, 'order_served', '+15 Erken Çağrı!', s);
+      pushSfx(state, 'serve_ok');
+      return;
+    }
     case 'SERVE':
       servePlate(state, p, s);
       return;
@@ -671,7 +733,11 @@ function performAction(state: GameState, p: PlayerState, s: StationState, ctx: A
       pushSfx(state, 'pickup');
       return;
     case 'PLATE':
-      if (s.type === 'crate' && s.crateIngredient && isCleanPlate(c)) {
+      if (c && s.item && s.type !== 'sink' && s.type !== 'dishwasher' && canCombineForPie(c, s.item)) {
+        placeItem(s, { kind: 'ingredient', ingredient: 'pie', prep: 'raw' });
+        p.carrying = null;
+        pushSfx(state, 'drop');
+      } else if (s.type === 'crate' && s.crateIngredient && isCleanPlate(c)) {
         if (addIngredientToPlate(c, { kind: 'ingredient', ingredient: s.crateIngredient, prep: 'raw' })) {
           pushSfx(state, 'pickup');
         }
@@ -708,6 +774,10 @@ function performAction(state: GameState, p: PlayerState, s: StationState, ctx: A
         pushSfx(state, 'drop');
       } else if (s.type === 'plate_rack') {
         s.plateCount += 1;
+        p.carrying = null;
+        pushSfx(state, 'drop');
+      } else if (s.item && s.type !== 'sink' && s.type !== 'dishwasher' && canCombineForPie(c, s.item)) {
+        placeItem(s, { kind: 'ingredient', ingredient: 'pie', prep: 'raw' });
         p.carrying = null;
         pushSfx(state, 'drop');
       } else if (isPot(s.item) && addToPot(s.item, c)) {
@@ -920,20 +990,30 @@ function stepStove(state: GameState, s: StationState, dt: number, stoveSpeed: nu
   }
   const isSafety = s.type === 'safety_hob';
 
-  // Case 1: Bare ingredients (burger patty, steak, pizza dough)
+  // Case 1: Bare ingredients (burger patty, multi-stage steak, pizza dough, meat pie)
   if (it.kind === 'ingredient') {
     if (canCook(it)) {
+      const isSteakStage = getNextSteakStage(it) !== null;
+      const duration = isSteakStage ? STEAK_STAGE_TIME : COOK_TIME;
       s.isActive = true;
-      s.progress += (dt * stoveSpeed) / COOK_TIME;
+      s.isWarning = false;
+      s.progress += (dt * stoveSpeed) / duration;
       if (s.progress >= 1) {
-        s.progress = 1;
         const cooked = cookResult(it);
         it.ingredient = cooked.ingredient;
         it.prep = cooked.prep;
         s.burnProgress = 0;
-        s.isWarning = !isSafety;
-        if (isSafety) s.isActive = false;
         pushSfx(state, 'cook_done');
+        if (canCook(it)) {
+          // Multi-stage steak continues seamlessly to next doneness stage
+          s.progress = 0;
+          s.isWarning = false;
+          s.isActive = true;
+        } else {
+          s.progress = 1;
+          s.isWarning = !isSafety;
+          if (isSafety) s.isActive = false;
+        }
       }
     } else if (isCookedStoveItem(it)) {
       if (isSafety) {
@@ -953,7 +1033,17 @@ function stepStove(state: GameState, s: StationState, dt: number, stoveSpeed: nu
         it.prep = 'burnt';
         s.isWarning = false;
         s.isActive = false;
-        const label = it.ingredient === 'steak' ? 'Biftek' : it.ingredient === 'dough' ? 'Pizza hamuru' : 'Et';
+        const label =
+          it.ingredient === 'steak' ||
+          it.ingredient === 'steak_rare' ||
+          it.ingredient === 'steak_medium' ||
+          it.ingredient === 'steak_well'
+            ? 'Biftek'
+            : it.ingredient === 'pie'
+              ? 'Etli Turta'
+              : it.ingredient === 'dough'
+                ? 'Pizza hamuru'
+                : 'Et';
         pushEvent(state, 'item_burnt', `${label} yandı!`, s);
         pushSfx(state, 'burn');
       } else if (crossedAnyMark(prevBurn, s.burnProgress, BURN_WARN_MARKS)) {
@@ -1147,7 +1237,9 @@ const CUSTOMER_EPS = 1e-4;
 
 /** Number of customers spawned so far this shift (derived purely from state). */
 function customersSpawnedCount(state: GameState): number {
-  const active = state.customers.filter((c) => c.phase === 'entering' || c.phase === 'seated_waiting').length;
+  const active = state.customers.filter(
+    (c) => c.phase === 'entering' || c.phase === 'seated_ordering' || c.phase === 'seated_waiting',
+  ).length;
   return state.ordersCompleted + state.ordersFailed + active;
 }
 
@@ -1238,28 +1330,54 @@ function expireCustomer(state: GameState, c: CustomerState, table: StationState 
   c.phase = 'leaving';
   pushEvent(state, 'order_expired', `${RECIPES[c.recipeId].name} bekleyen müşteri gitti!`, table);
   pushSfx(state, 'order_expired');
+
+  if (state.run?.active) {
+    state.run.hearts = Math.max(0, state.run.hearts - 1);
+    if (state.run.hearts === 0) {
+      state.phase = 'gameover';
+      pushSfx(state, 'shift_end');
+      for (const p of Object.values(state.players)) {
+        p.isMoving = false;
+        p.isWorking = false;
+        p.dashTimer = 0;
+      }
+    }
+  }
 }
 
 function stepCustomers(state: GameState, dt: number): void {
   const door = getDoor(state);
   const aisleZ = door.z;
+  const isRoguelite = Boolean(state.run?.active);
 
   // Spawn: first customer at CUSTOMER_FIRST_SPAWN, then one every CUSTOMER_SPAWN_INTERVAL
   // whenever a clean, unassigned table is free (spawns are never more than the free tables).
   if (state.elapsedTime >= CUSTOMER_FIRST_SPAWN) {
     const allowed = 1 + Math.floor((state.elapsedTime - CUSTOMER_FIRST_SPAWN) / CUSTOMER_SPAWN_INTERVAL);
-    const index = customersSpawnedCount(state);
     const doorBusy = state.customers.some(
       (c) => c.phase === 'entering' && Math.hypot(c.x - door.x, c.z - door.z) < 0.9,
     );
-    if (index < allowed && !doorBusy) {
-      const free = getFreeTables(state);
-      if (free.length > 0) spawnCustomer(state, free[hash32(index * 31 + 7) % free.length], index);
+    if (isRoguelite && state.run) {
+      const index = state.run.customersSpawned;
+      if (index < state.run.customersTotal && index < allowed && !doorBusy) {
+        const free = getFreeTables(state);
+        if (free.length > 0) {
+          spawnCustomer(state, free[hash32(index * 31 + 7 + state.run.day * 13) % free.length], index);
+          state.run.customersSpawned += 1;
+        }
+      }
+    } else {
+      const index = customersSpawnedCount(state);
+      if (index < allowed && !doorBusy) {
+        const free = getFreeTables(state);
+        if (free.length > 0) spawnCustomer(state, free[hash32(index * 31 + 7) % free.length], index);
+      }
     }
   }
 
   const gone: string[] = [];
   for (const c of state.customers) {
+    if (state.phase !== 'playing') break;
     const table = getStationById(state, c.tableStationId);
     switch (c.phase) {
       case 'entering': {
@@ -1269,19 +1387,29 @@ function stepCustomers(state: GameState, dt: number): void {
         }
         const seat = getCustomerSeat(table);
         if (walkCustomer(c, seat.x, seat.z, aisleZ, dt)) {
-          c.phase = 'seated_waiting';
           c.rotY = 0; // facing south toward the table
-          const recipe = RECIPES[c.recipeId];
-          state.orders.push({
-            id: `order_${c.id}`,
-            recipeId: c.recipeId,
-            timeLeft: c.patience,
-            maxTime: c.maxPatience,
-            reward: recipe.reward,
-            customerId: c.id,
-            tableStationId: c.tableStationId,
-          });
+          if (isRoguelite) {
+            c.phase = 'seated_ordering';
+          } else {
+            c.phase = 'seated_waiting';
+            const recipe = RECIPES[c.recipeId];
+            state.orders.push({
+              id: `order_${c.id}`,
+              recipeId: c.recipeId,
+              timeLeft: c.patience,
+              maxTime: c.maxPatience,
+              reward: recipe.reward,
+              customerId: c.id,
+              tableStationId: c.tableStationId,
+            });
+          }
         }
+        break;
+      }
+      case 'seated_ordering': {
+        c.rotY = 0;
+        c.patience = Math.max(0, c.patience - dt);
+        if (c.patience <= 0) expireCustomer(state, c, table);
         break;
       }
       case 'seated_waiting': {
@@ -1375,6 +1503,7 @@ export function stepSimulation(state: GameState, dt: number, inputs: Record<stri
   // 5) Customers (dining room) — spawn, walk, wait, eat, leave
   const diningRoom = hasDiningTables(state);
   if (diningRoom) stepCustomers(state, dt);
+  if (state.phase !== 'playing') return;
 
   // 6) Ticket orders not tied to a customer (legacy serving window)
   for (const o of state.orders) if (!o.customerId) o.timeLeft -= dt;
@@ -1397,8 +1526,26 @@ export function stepSimulation(state: GameState, dt: number, inputs: Record<stri
     }
   }
 
-  // 7) Day timer
-  if (state.timeRemaining <= 0) {
+  // 7) Day end (Roguelite customer wave completion vs Classic shift timer)
+  if (state.run?.active) {
+    if (state.run.customersSpawned >= state.run.customersTotal && state.customers.length === 0) {
+      pushSfx(state, 'shift_end');
+      for (const id of ids) {
+        state.players[id].isMoving = false;
+        state.players[id].isWorking = false;
+        state.players[id].dashTimer = 0;
+      }
+      if (state.run.day >= state.run.maxDays) {
+        state.phase = 'franchise';
+      } else {
+        state.run.day += 1;
+        state.run.rerollCost = RUN_INITIAL_REROLL_COST;
+        state.run.pendingPlacement = null;
+        state.run.blueprints = generateBlueprintOffers(state.run.day, 0);
+        state.phase = 'prep';
+      }
+    }
+  } else if (state.timeRemaining <= 0) {
     state.timeRemaining = 0;
     state.phase = 'ended';
     state.earnedStars = computeEarnedStars(state.score, state.starThresholds);

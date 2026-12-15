@@ -55,11 +55,14 @@ export interface StationVisual {
   dishwasherLeds?: THREE.Mesh[];
   dishwasherGlass?: THREE.Mesh;
   safetyShieldRing?: THREE.Mesh;
+  phoneHandsetGroup?: THREE.Group;
+  phoneHandsetBaseY?: number;
 }
 
 export interface KitchenBuildResult {
   root: THREE.Group;
   stations: Map<string, StationVisual>;
+  instancedMeshes: THREE.InstancedMesh[];
 }
 
 function addModularCabinet(
@@ -1235,6 +1238,195 @@ function buildPlantStation(group: THREE.Group, assets: RenderAssets): number {
   return 0.9;
 }
 
+function buildBookingDeskStation(
+  group: THREE.Group,
+  assets: RenderAssets
+): {
+  baseItemY: number;
+  phoneHandsetGroup: THREE.Group;
+  phoneHandsetBaseY: number;
+} {
+  // Toe-kick base plinth
+  const kick = new THREE.Mesh(assets.unitBox, assets.plinthDark);
+  kick.scale.set(0.9, 0.09, 0.9);
+  kick.position.y = 0.045;
+  group.add(kick);
+
+  // Warm wood reception desk cabinet body
+  const body = new THREE.Mesh(assets.unitBox, assets.bookingWood);
+  body.scale.set(0.94, 0.68, 0.92);
+  body.position.y = 0.42;
+  group.add(body);
+
+  // Recessed darker wood front/back decorative panel
+  const insetPanel = new THREE.Mesh(assets.unitBox, assets.bookingPanel);
+  insetPanel.scale.set(0.76, 0.48, 0.94);
+  insetPanel.position.y = 0.43;
+  group.add(insetPanel);
+
+  // Crisp front & back brass-trim frame bars
+  for (const by of [0.66, 0.2]) {
+    const hTrim = new THREE.Mesh(assets.unitBox, assets.brassGold);
+    hTrim.scale.set(0.79, 0.032, 0.955);
+    hTrim.position.y = by;
+    group.add(hTrim);
+  }
+  for (const bx of [-0.378, 0.378]) {
+    const vTrim = new THREE.Mesh(assets.unitBox, assets.brassGold);
+    vTrim.scale.set(0.032, 0.49, 0.955);
+    vTrim.position.set(bx, 0.43, 0);
+    group.add(vTrim);
+  }
+
+  // Front brass reception nameplate plaque
+  const nameplate = new THREE.Mesh(assets.unitBox, assets.brassGold);
+  nameplate.scale.set(0.3, 0.075, 0.028);
+  nameplate.position.set(0, 0.56, 0.48);
+  group.add(nameplate);
+
+  // Warm polished reception desktop slab (top at COUNTER_TOP_Y = 0.84)
+  const topSlab = new THREE.Mesh(assets.unitBox, assets.bookingTop);
+  topSlab.scale.set(0.98, 0.08, 0.96);
+  topSlab.position.y = 0.8;
+  group.add(topSlab);
+
+  // Low back wooden desk lip with thin brass rail along north edge
+  const backLedge = new THREE.Mesh(assets.unitBox, assets.bookingWood);
+  backLedge.scale.set(0.96, 0.075, 0.06);
+  backLedge.position.set(0, COUNTER_TOP_Y + 0.035, -0.44);
+  group.add(backLedge);
+
+  const backBrass = new THREE.Mesh(assets.unitBox, assets.brassGold);
+  backBrass.scale.set(0.96, 0.02, 0.068);
+  backBrass.position.set(0, COUNTER_TOP_Y + 0.08, -0.44);
+  group.add(backBrass);
+
+  // Small open reservation ledger book on the left side of the desk
+  const ledgerGroup = new THREE.Group();
+  ledgerGroup.position.set(-0.22, COUNTER_TOP_Y, 0.08);
+  ledgerGroup.rotation.y = 0.14;
+
+  const cover = new THREE.Mesh(assets.unitBox, assets.ledgerCover);
+  cover.scale.set(0.35, 0.016, 0.26);
+  cover.position.y = 0.008;
+  ledgerGroup.add(cover);
+
+  const spine = new THREE.Mesh(assets.unitBox, assets.woodDark);
+  spine.scale.set(0.018, 0.024, 0.25);
+  spine.position.y = 0.016;
+  ledgerGroup.add(spine);
+
+  for (const side of [-1, 1]) {
+    const page = new THREE.Mesh(assets.unitBox, assets.ledgerPage);
+    page.scale.set(0.15, 0.02, 0.23);
+    page.position.set(side * 0.08, 0.02, 0);
+    page.rotation.z = side * -0.06;
+    ledgerGroup.add(page);
+
+    for (const lz of [-0.06, 0, 0.06]) {
+      const ink = new THREE.Mesh(assets.unitBox, assets.ledgerInk);
+      ink.scale.set(0.095, 0.005, 0.016);
+      ink.position.set(side * 0.08, 0.032, lz);
+      ink.rotation.z = side * -0.06;
+      ledgerGroup.add(ink);
+    }
+  }
+
+  // Tiny brass fountain pen tucked beside the open ledger
+  const pen = new THREE.Mesh(assets.unitCylinder12, assets.brassGold);
+  pen.scale.set(0.02, 0.17, 0.02);
+  pen.rotation.x = Math.PI * 0.5;
+  pen.rotation.z = 0.25;
+  pen.position.set(-0.04, 0.02, 0.18);
+  ledgerGroup.add(pen);
+
+  group.add(ledgerGroup);
+
+  // Charming retro forest-green / gold rotary desk telephone on the right side
+  const phoneGroup = new THREE.Group();
+  phoneGroup.position.set(0.2, COUNTER_TOP_Y, 0.02);
+  phoneGroup.rotation.y = -0.22;
+
+  // Gold base trim & stepped forest-green housing
+  const phoneTrim = new THREE.Mesh(assets.unitBox, assets.brassGold);
+  phoneTrim.scale.set(0.29, 0.016, 0.26);
+  phoneTrim.position.y = 0.008;
+  phoneGroup.add(phoneTrim);
+
+  const phoneBase = new THREE.Mesh(assets.unitBox, assets.phoneGreen);
+  phoneBase.scale.set(0.27, 0.048, 0.24);
+  phoneBase.position.y = 0.036;
+  phoneGroup.add(phoneBase);
+
+  const phoneBody = new THREE.Mesh(assets.unitBox, assets.phoneGreen);
+  phoneBody.scale.set(0.22, 0.095, 0.19);
+  phoneBody.position.set(0, 0.092, -0.01);
+  phoneBody.rotation.x = 0.1;
+  phoneGroup.add(phoneBody);
+
+  // Front rotary dial angled upward toward the isometric camera
+  const dialGroup = new THREE.Group();
+  dialGroup.position.set(0, 0.092, 0.095);
+  dialGroup.rotation.x = -0.58;
+
+  const dialBezel = new THREE.Mesh(assets.unitCylinder16, assets.brassGold);
+  dialBezel.scale.set(0.145, 0.014, 0.145);
+  dialBezel.rotation.x = Math.PI * 0.5;
+  dialGroup.add(dialBezel);
+
+  const dialFace = new THREE.Mesh(assets.unitCylinder16, assets.phoneDial);
+  dialFace.scale.set(0.118, 0.018, 0.118);
+  dialFace.rotation.x = Math.PI * 0.5;
+  dialGroup.add(dialFace);
+
+  const dialHub = new THREE.Mesh(assets.unitCylinder12, assets.brassGold);
+  dialHub.scale.set(0.044, 0.026, 0.044);
+  dialHub.rotation.x = Math.PI * 0.5;
+  dialGroup.add(dialHub);
+
+  phoneGroup.add(dialGroup);
+
+  // Two gold brass cradle forks supporting the handset
+  for (const fx of [-0.072, 0.072]) {
+    const fork = new THREE.Mesh(assets.unitBox, assets.brassGold);
+    fork.scale.set(0.026, 0.068, 0.034);
+    fork.position.set(fx, 0.155, -0.02);
+    phoneGroup.add(fork);
+  }
+
+  // Retro handset group (bounces and jitters when the phone is ringing!)
+  const phoneHandsetBaseY = 0.196;
+  const phoneHandsetGroup = new THREE.Group();
+  phoneHandsetGroup.position.set(0, phoneHandsetBaseY, -0.02);
+
+  const handsetBar = new THREE.Mesh(assets.unitBox, assets.phoneGreen);
+  handsetBar.scale.set(0.24, 0.042, 0.048);
+  phoneHandsetGroup.add(handsetBar);
+
+  for (const side of [-1, 1]) {
+    const cup = new THREE.Mesh(assets.unitCylinder12, assets.phoneGreenDark);
+    cup.scale.set(0.078, 0.056, 0.078);
+    cup.position.set(side * 0.125, -0.014, 0);
+    cup.rotation.z = side * -0.26;
+    phoneHandsetGroup.add(cup);
+
+    const cupGold = new THREE.Mesh(assets.unitCylinder12, assets.brassGold);
+    cupGold.scale.set(0.082, 0.015, 0.082);
+    cupGold.position.set(side * 0.13, -0.032, 0);
+    cupGold.rotation.z = side * -0.26;
+    phoneHandsetGroup.add(cupGold);
+  }
+
+  phoneGroup.add(phoneHandsetGroup);
+  group.add(phoneGroup);
+
+  return {
+    baseItemY: COUNTER_TOP_Y,
+    phoneHandsetGroup,
+    phoneHandsetBaseY,
+  };
+}
+
 export function buildKitchen(
   state: GameState,
   assets: RenderAssets
@@ -1258,6 +1450,40 @@ export function buildKitchen(
         s.type === 'plant')
     ) {
       isDiningGrid[s.gz * gridWidth + s.gx] = 1;
+    }
+  }
+  // Booking desk blends into whichever room (dining parquet vs kitchen tile) surrounds it
+  for (const s of state.stations) {
+    if (
+      s.type === 'booking_desk' &&
+      s.gx >= 0 &&
+      s.gx < gridWidth &&
+      s.gz >= 0 &&
+      s.gz < gridHeight
+    ) {
+      let diningNeighbors = 0;
+      const dirs: [number, number][] = [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ];
+      for (const [dx, dz] of dirs) {
+        const nx = s.gx + dx;
+        const nz = s.gz + dz;
+        if (
+          nx >= 0 &&
+          nx < gridWidth &&
+          nz >= 0 &&
+          nz < gridHeight &&
+          isDiningGrid[nz * gridWidth + nx] === 1
+        ) {
+          diningNeighbors++;
+        }
+      }
+      if (diningNeighbors >= 2 || s.gz <= 2) {
+        isDiningGrid[s.gz * gridWidth + s.gx] = 1;
+      }
     }
   }
 
@@ -1355,21 +1581,26 @@ export function buildKitchen(
     }
   }
 
+  const instancedMeshes: THREE.InstancedMesh[] = [];
   if (lightMesh) {
     lightMesh.instanceMatrix.needsUpdate = true;
     root.add(lightMesh);
+    instancedMeshes.push(lightMesh);
   }
   if (darkMesh) {
     darkMesh.instanceMatrix.needsUpdate = true;
     root.add(darkMesh);
+    instancedMeshes.push(darkMesh);
   }
   if (diningLightMesh) {
     diningLightMesh.instanceMatrix.needsUpdate = true;
     root.add(diningLightMesh);
+    instancedMeshes.push(diningLightMesh);
   }
   if (diningDarkMesh) {
     diningDarkMesh.instanceMatrix.needsUpdate = true;
     root.add(diningDarkMesh);
+    instancedMeshes.push(diningDarkMesh);
   }
 
   // Cozy diorama walnut plinth & theme-tinted border trim beneath the kitchen
@@ -1504,6 +1735,13 @@ export function buildKitchen(
       case 'plant':
         visual.baseItemY = buildPlantStation(group, assets);
         break;
+      case 'booking_desk': {
+        const res = buildBookingDeskStation(group, assets);
+        visual.baseItemY = res.baseItemY;
+        visual.phoneHandsetGroup = res.phoneHandsetGroup;
+        visual.phoneHandsetBaseY = res.phoneHandsetBaseY;
+        break;
+      }
     }
 
     visual.itemAnchor.position.y = visual.baseItemY;
@@ -1512,7 +1750,7 @@ export function buildKitchen(
     stations.set(station.id, visual);
   }
 
-  return { root, stations };
+  return { root, stations, instancedMeshes };
 }
 
 export function updateStationVisual(
@@ -1520,7 +1758,8 @@ export function updateStationVisual(
   station: StationState,
   assets: RenderAssets,
   elapsedTime: number,
-  bellBounce: number
+  bellBounce: number,
+  isPhoneRinging = false
 ): void {
   // 1. Plate stacks (plate_rack / plate_return)
   if (visual.plateStack) {
@@ -1693,6 +1932,28 @@ export function updateStationVisual(
     const scale = 1 + (bellBounce > 0 ? Math.sin(bellBounce * Math.PI) * 0.15 : 0);
     visual.bellGroup.position.y = COUNTER_TOP_Y + bounceY;
     visual.bellGroup.scale.setScalar(scale);
+  }
+
+  // 5.5. Booking desk retro rotary telephone handset subtle ringing bounce
+  if (visual.phoneHandsetGroup) {
+    const baseY = visual.phoneHandsetBaseY ?? 0.196;
+    if (isPhoneRinging) {
+      // Classic double-trill desk telephone ring cycle ("ring-ring ... pause")
+      const cycle = elapsedTime % 1.6;
+      const inRingBurst = cycle < 0.34 || (cycle >= 0.46 && cycle < 0.8);
+      if (inRingBurst) {
+        const hop = Math.abs(Math.sin(elapsedTime * 38));
+        visual.phoneHandsetGroup.position.y = baseY + 0.018 + hop * 0.026;
+        visual.phoneHandsetGroup.rotation.z = Math.sin(elapsedTime * 48) * 0.16;
+        visual.phoneHandsetGroup.rotation.x = Math.sin(elapsedTime * 34) * 0.06;
+      } else {
+        visual.phoneHandsetGroup.position.y = baseY;
+        visual.phoneHandsetGroup.rotation.set(0, 0, 0);
+      }
+    } else {
+      visual.phoneHandsetGroup.position.y = baseY;
+      visual.phoneHandsetGroup.rotation.set(0, 0, 0);
+    }
   }
 
   // 6. Station item visual (rebuild only on state key change)

@@ -155,6 +155,17 @@ export class RenderAssets {
   public readonly rackAccentBlue: THREE.MeshLambertMaterial;
   public readonly returnAccentAmber: THREE.MeshLambertMaterial;
 
+  // Booking Desk & Retro Forest-Green Rotary Telephone
+  public readonly bookingWood: THREE.MeshLambertMaterial;
+  public readonly bookingTop: THREE.MeshLambertMaterial;
+  public readonly bookingPanel: THREE.MeshLambertMaterial;
+  public readonly ledgerCover: THREE.MeshLambertMaterial;
+  public readonly ledgerPage: THREE.MeshLambertMaterial;
+  public readonly ledgerInk: THREE.MeshLambertMaterial;
+  public readonly phoneGreen: THREE.MeshLambertMaterial;
+  public readonly phoneGreenDark: THREE.MeshLambertMaterial;
+  public readonly phoneDial: THREE.MeshLambertMaterial;
+
   public readonly plateClean: THREE.MeshLambertMaterial;
   public readonly plateRim: THREE.MeshLambertMaterial;
   public readonly plateDirty: THREE.MeshLambertMaterial;
@@ -194,6 +205,22 @@ export class RenderAssets {
   public readonly doughCrustEdge: THREE.MeshLambertMaterial;
   public readonly steakCooked: THREE.MeshLambertMaterial;
   public readonly steakEdge: THREE.MeshLambertMaterial;
+  public readonly steakRareEdge: THREE.MeshLambertMaterial;
+  public readonly steakRareCenter: THREE.MeshLambertMaterial;
+  public readonly steakRareHighlight: THREE.MeshLambertMaterial;
+  public readonly steakMediumTop: THREE.MeshLambertMaterial;
+  public readonly steakMediumEdge: THREE.MeshLambertMaterial;
+  public readonly steakWellTop: THREE.MeshLambertMaterial;
+  public readonly steakWellEdge: THREE.MeshLambertMaterial;
+  public readonly steakWellGrill: THREE.MeshLambertMaterial;
+  public readonly rosemaryStem: THREE.MeshLambertMaterial;
+  public readonly rosemaryNeedle: THREE.MeshLambertMaterial;
+  public readonly pieTin: THREE.MeshLambertMaterial;
+  public readonly pieDoughRaw: THREE.MeshLambertMaterial;
+  public readonly pieFillingRaw: THREE.MeshLambertMaterial;
+  public readonly pieCrustBaked: THREE.MeshLambertMaterial;
+  public readonly pieCrustEdge: THREE.MeshLambertMaterial;
+  public readonly pieFillingPeek: THREE.MeshLambertMaterial;
   public readonly butterPat: THREE.MeshLambertMaterial;
   public readonly herbSpeck: THREE.MeshLambertMaterial;
   public readonly pizzaSauce: THREE.MeshLambertMaterial;
@@ -371,6 +398,17 @@ export class RenderAssets {
     this.rackAccentBlue = this.lambert(0x5da9d6);
     this.returnAccentAmber = this.lambert(0xd99b43);
 
+    // Materials: Booking Desk & Retro Forest-Green Rotary Telephone
+    this.bookingWood = this.lambert(0x8c522b);
+    this.bookingTop = this.lambert(0xb5723c);
+    this.bookingPanel = this.lambert(0x6e3e1e);
+    this.ledgerCover = this.lambert(0x6e2624);
+    this.ledgerPage = this.lambert(0xfaf3e3);
+    this.ledgerInk = this.lambert(0x5c4d3e);
+    this.phoneGreen = this.lambert(0x1e6b43);
+    this.phoneGreenDark = this.lambert(0x144a2e);
+    this.phoneDial = this.lambert(0xf7f1df);
+
     // Materials: Plates
     this.plateClean = this.lambert(0xfcfaf5);
     this.plateRim = this.lambert(0xe2ddd2);
@@ -418,8 +456,24 @@ export class RenderAssets {
     this.doughFlour = this.lambert(0xfffcf3);
     this.doughCooked = this.lambert(0xdca04c);
     this.doughCrustEdge = this.lambert(0xc68434);
-    this.steakCooked = this.lambert(0x5e2c17);
-    this.steakEdge = this.lambert(0x421c0d);
+    this.steakCooked = this.lambert(0x7a3d20);
+    this.steakEdge = this.lambert(0x592914);
+    this.steakRareEdge = this.lambert(0x9c5b36);
+    this.steakRareCenter = this.lambert(0xe85a68);
+    this.steakRareHighlight = this.lambert(0xf5848e);
+    this.steakMediumTop = this.steakCooked;
+    this.steakMediumEdge = this.steakEdge;
+    this.steakWellTop = this.lambert(0x3d1e12);
+    this.steakWellEdge = this.lambert(0x241009);
+    this.steakWellGrill = this.lambert(0x160a05);
+    this.rosemaryStem = this.lambert(0x5e4934);
+    this.rosemaryNeedle = this.lambert(0x2d8038);
+    this.pieTin = this.lambert(0xb8c4cf);
+    this.pieDoughRaw = this.lambert(0xf4e8cc);
+    this.pieFillingRaw = this.lambert(0xb54842);
+    this.pieCrustBaked = this.lambert(0xd99238);
+    this.pieCrustEdge = this.lambert(0xb86d20);
+    this.pieFillingPeek = this.lambert(0x5c2d17);
     this.butterPat = this.lambert(0xffe156);
     this.herbSpeck = this.lambert(0x3ca83c);
     this.pizzaSauce = this.lambert(0xd42c22);
@@ -634,6 +688,14 @@ export class RenderAssets {
         emissive: 0x000000,
       })
     );
+  }
+
+  public releaseDynamicMaterial(mat: THREE.Material): void {
+    const idx = this.trackedMaterials.indexOf(mat);
+    if (idx !== -1) {
+      this.trackedMaterials.splice(idx, 1);
+    }
+    mat.dispose();
   }
 
   private lambert(hex: number): THREE.MeshLambertMaterial {

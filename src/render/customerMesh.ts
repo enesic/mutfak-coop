@@ -189,7 +189,38 @@ export class CustomerVisual {
 
       this.headGroup.rotation.x += (0 - this.headGroup.rotation.x) * settle;
       this.headGroup.rotation.y += (0 - this.headGroup.rotation.y) * settle;
+      this.headGroup.rotation.z += (0 - this.headGroup.rotation.z) * settle;
       this.shadow.scale.setScalar(0.95);
+    } else if (customer.phase === 'seated_ordering') {
+      // Seated on north chair, curiously tilting head side-to-side while waiting for a chef to take their order
+      const breath = Math.sin(elapsedTime * 2.8 + this.colorIndex * 1.4);
+      const targetY = -0.14 + breath * 0.015;
+
+      this.bodyRig.position.y += (targetY - this.bodyRig.position.y) * settle;
+      this.bodyRig.rotation.z += (0 - this.bodyRig.rotation.z) * settle;
+
+      // Feet tucked forward on the chair
+      this.leftFoot.position.z += (0.14 - this.leftFoot.position.z) * settle;
+      this.rightFoot.position.z += (0.14 - this.rightFoot.position.z) * settle;
+      this.leftFoot.position.y += (0.08 - this.leftFoot.position.y) * settle;
+      this.rightFoot.position.y += (0.08 - this.rightFoot.position.y) * settle;
+
+      // Left arm relaxed on table, right arm slightly poised to catch the chef's attention
+      const wave = Math.sin(elapsedTime * 3.1 + this.colorIndex * 1.9);
+      this.leftArmPivot.rotation.x +=
+        (-0.66 + breath * 0.03 - this.leftArmPivot.rotation.x) * settle;
+      this.rightArmPivot.rotation.x +=
+        (-0.92 + wave * 0.08 - this.rightArmPivot.rotation.x) * settle;
+      this.leftArmPivot.rotation.z += (-0.12 - this.leftArmPivot.rotation.z) * settle;
+      this.rightArmPivot.rotation.z += (0.2 - this.rightArmPivot.rotation.z) * settle;
+
+      // Subtle curious side-to-side head tilt & gentle look-around
+      const tiltZ = Math.sin(elapsedTime * 2.1 + this.colorIndex * 1.7) * 0.14;
+      const lookY = Math.sin(elapsedTime * 1.35 + this.colorIndex * 2.2) * 0.18;
+      this.headGroup.rotation.x += (0.04 + breath * 0.025 - this.headGroup.rotation.x) * settle;
+      this.headGroup.rotation.y += (lookY - this.headGroup.rotation.y) * settle;
+      this.headGroup.rotation.z += (tiltZ - this.headGroup.rotation.z) * settle;
+      this.shadow.scale.setScalar(0.75);
     } else if (customer.phase === 'seated_waiting') {
       // Seated lower posture tucked onto chair + subtle idle breathing bob
       const breath = Math.sin(elapsedTime * 2.6 + this.colorIndex * 1.3);
@@ -216,6 +247,7 @@ export class CustomerVisual {
       const lookY = Math.sin(elapsedTime * 1.15 + this.colorIndex * 2.1) * 0.11;
       this.headGroup.rotation.x += (0.05 + breath * 0.03 - this.headGroup.rotation.x) * settle;
       this.headGroup.rotation.y += (lookY - this.headGroup.rotation.y) * settle;
+      this.headGroup.rotation.z += (0 - this.headGroup.rotation.z) * settle;
       this.shadow.scale.setScalar(0.75);
     } else {
       // 'eating': cheerful rhythmic head-bobbing + arm movement eating from plate
@@ -247,6 +279,7 @@ export class CustomerVisual {
       this.headGroup.rotation.x +=
         (0.15 + chew * 0.18 - this.headGroup.rotation.x) * settle;
       this.headGroup.rotation.y += (0 - this.headGroup.rotation.y) * settle;
+      this.headGroup.rotation.z += (0 - this.headGroup.rotation.z) * settle;
       this.shadow.scale.setScalar(0.75);
     }
   }

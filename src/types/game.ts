@@ -1,8 +1,29 @@
-export type IngredientType = 'lettuce' | 'tomato' | 'meat' | 'bun' | 'cheese' | 'dough' | 'steak';
+export type IngredientType =
+  | 'lettuce'
+  | 'tomato'
+  | 'meat'
+  | 'bun'
+  | 'cheese'
+  | 'dough'
+  | 'steak_rare'
+  | 'steak_medium'
+  | 'steak_well'
+  | 'steak'
+  | 'pie';
 
 export type PrepState = 'raw' | 'chopped' | 'cooked' | 'burnt';
 
-export type RecipeId = 'salad' | 'burger' | 'soup' | 'cheeseburger' | 'steak' | 'pizza';
+export type RecipeId =
+  | 'salad'
+  | 'burger'
+  | 'soup'
+  | 'cheeseburger'
+  | 'steak'
+  | 'steak_rare'
+  | 'steak_medium'
+  | 'steak_well'
+  | 'pizza'
+  | 'pie';
 
 export type UpgradeId =
   | 'fast_stove'
@@ -33,7 +54,8 @@ export type StationType =
   | 'trash'
   | 'table'
   | 'door'
-  | 'plant';
+  | 'plant'
+  | 'booking_desk';
 
 export type ActionContext =
   | 'NONE'
@@ -44,7 +66,9 @@ export type ActionContext =
   | 'WASH'
   | 'SERVE'
   | 'TRASH'
-  | 'PLATE';
+  | 'PLATE'
+  | 'TAKE_ORDER'
+  | 'CALL_CUSTOMER';
 
 export interface IngredientItem {
   kind: 'ingredient';
@@ -115,7 +139,7 @@ export interface OrderState {
   tableStationId?: string;
 }
 
-export type CustomerPhase = 'entering' | 'seated_waiting' | 'eating' | 'leaving';
+export type CustomerPhase = 'entering' | 'seated_ordering' | 'seated_waiting' | 'eating' | 'leaving';
 
 export interface CustomerState {
   id: string;
@@ -235,6 +259,42 @@ export interface PlayerProgress {
   customization: RestaurantCustomization;
 }
 
+export type BlueprintKind =
+  | ApplianceId
+  | 'extra_table'
+  | 'extra_stove'
+  | 'extra_board'
+  | 'extra_plates';
+
+export interface BlueprintOffer {
+  id: string;
+  kind: BlueprintKind;
+  name: string;
+  description: string;
+  cost: number;
+  purchased: boolean;
+}
+
+export type RunMainDish = 'steak' | 'salad' | 'burger' | 'pizza' | 'soup' | 'pie';
+
+export interface RunState {
+  active: boolean;
+  day: number; // 1..15
+  maxDays: number; // 15
+  mainDish: RunMainDish;
+  hearts: number;
+  maxHearts: number; // 1 (Classic PlateUp!) or 3 (Cozy Co-op)
+  customersTotal: number;
+  customersSpawned: number;
+  customersServed: number;
+  runCoins: number;
+  blueprints: BlueprintOffer[];
+  cabinetBlueprint: BlueprintOffer | null;
+  rerollCost: number;
+  pendingPlacement: BlueprintKind | null;
+  activeCards: string[];
+}
+
 export interface GameState {
   gridWidth: number;
   gridHeight: number;
@@ -248,7 +308,8 @@ export interface GameState {
   starThresholds: [number, number, number];
   earnedStars: number;
   upgrades: Record<UpgradeId, number>;
-  phase: 'menu' | 'playing' | 'ended';
+  phase: 'menu' | 'prep' | 'playing' | 'card_pick' | 'ended' | 'gameover' | 'franchise';
+  run?: RunState;
   elapsedTime: number;
   timeRemaining: number;
   dayDuration: number;

@@ -1,4 +1,4 @@
-﻿import type { ActionContext, ApplianceId, IngredientType, PrepState, RecipeId, UpgradeId } from '../types/game';
+﻿import type { ActionContext, ApplianceId, BlueprintKind, IngredientType, PrepState, RecipeId, UpgradeId } from '../types/game';
 
 const O = '#3a2a1d';
 
@@ -48,6 +48,25 @@ const STEAK = (prep: PrepState): string => {
   return `<g stroke="${O}" stroke-width="2.5"><path d="M6 26c-2-9 6-16 16-16 8 0 12 3 18 4 5 2 4 10 0 15-5 7-14 10-23 7-5-2-10-4-11-10z" fill="${fill}"/><ellipse cx="19" cy="20" rx="8" ry="4" fill="${hi}" stroke="none"/>${extra}</g>`;
 };
 
+const STEAK_DONENESS = (level: 'rare' | 'medium' | 'well', burnt = false): string => {
+  if (burnt) return STEAK('burnt');
+  const outer = level === 'rare' ? '#9c5233' : level === 'medium' ? '#7a3f22' : '#4a2617';
+  const center = level === 'rare' ? '#ff6f7d' : level === 'medium' ? '#c26a48' : '#633522';
+  const hi = level === 'rare' ? '#ffa6b0' : level === 'medium' ? '#df8d6b' : '#804832';
+  const grill =
+    level === 'well'
+      ? `<path d="M12 20l10 12M19 15l12 14M27 14l10 12M15 31l14-12" stroke="${O}" stroke-width="2.6" fill="none" opacity=".75"/>`
+      : `<path d="M13 21l8 9M22 16l10 11M31 16l6 8" stroke="${O}" stroke-width="2.2" fill="none" opacity=".48"/>`;
+  return `<g stroke="${O}" stroke-width="2.5"><path d="M6 26c-2-9 6-16 16-16 8 0 12 3 18 4 5 2 4 10 0 15-5 7-14 10-23 7-5-2-10-4-11-10z" fill="${outer}"/><ellipse cx="23" cy="24" rx="12" ry="7.5" fill="${center}" stroke="none"/><ellipse cx="19" cy="21" rx="6" ry="3" fill="${hi}" stroke="none"/>${grill}</g>`;
+};
+
+const PIE_ITEM = (prep: PrepState): string => {
+  const crust = prep === 'burnt' ? '#362720' : prep === 'cooked' ? '#e69f38' : '#f3deb0';
+  const top = prep === 'burnt' ? '#4f3a30' : prep === 'cooked' ? '#f7c15c' : '#fbf0d4';
+  const vent = prep === 'burnt' ? '#1f1612' : prep === 'cooked' ? '#7a3b1e' : '#c79c5b';
+  return `<g stroke="${O}" stroke-width="2.4"><path d="M7 26h34l-4 13a4 4 0 0 1-3.8 3H14.8a4 4 0 0 1-3.8-3z" fill="#b4bfcb"/><path d="M5 24c0-3 3-5 6-4 2-3 6-3 8-1 2-3 8-3 10 0 2-2 6-2 8 1 3-1 6 1 6 4 0 3-3 5-6 4-2 2-6 2-8 1-2 2-8 2-10 0-2 1-6 1-8-1-3 1-6-1-6-4z" fill="${crust}"/><ellipse cx="24" cy="21" rx="16" ry="8" fill="${top}"/><path d="M17 20l4 2M24 17v5M31 20l-4 2" fill="none" stroke="${vent}" stroke-width="2.5"/></g>`;
+};
+
 export function getIngredientIcon(type: IngredientType, prep: PrepState = 'raw'): string {
   const chopped = prep === 'chopped';
   switch (type) {
@@ -65,6 +84,14 @@ export function getIngredientIcon(type: IngredientType, prep: PrepState = 'raw')
       return svg(DOUGH(prep));
     case 'steak':
       return svg(STEAK(prep));
+    case 'steak_rare':
+      return svg(STEAK_DONENESS('rare', prep === 'burnt'));
+    case 'steak_medium':
+      return svg(STEAK_DONENESS('medium', prep === 'burnt'));
+    case 'steak_well':
+      return svg(STEAK_DONENESS('well', prep === 'burnt'));
+    case 'pie':
+      return svg(PIE_ITEM(prep));
   }
 }
 const PLATE = (dirty: boolean): string =>
@@ -85,6 +112,10 @@ const POT = `<g stroke="${O}" stroke-width="2.5"><rect x="2" y="16" width="8" he
 const PIZZA = `<g stroke="${O}" stroke-width="2.5"><circle cx="24" cy="25" r="19" fill="#e0a040"/><circle cx="24" cy="25" r="15" fill="#e8412f"/><path d="M12 20c4-6 20-8 25 2 3 6-1 13-8 16-9 3-19-4-17-18z" fill="#ffd23f"/><circle cx="19" cy="22" r="3.4" fill="#c42b2b"/><circle cx="30" cy="27" r="3.4" fill="#c42b2b"/><circle cx="22" cy="32" r="3" fill="#c42b2b"/><circle cx="31" cy="19" r="2.8" fill="#c42b2b"/><path d="M24 24c3-4 7-3 7 0-3 2-6 3-7 0z" fill="#4cae3a" stroke-width="2"/></g>`;
 
 const STEAK_DISH = `${PLATE(false)}<g transform="translate(9 9) scale(.62)">${STEAK('cooked')}</g>`;
+const STEAK_RARE_DISH = `${PLATE(false)}<g transform="translate(9 9) scale(.62)">${STEAK_DONENESS('rare')}</g>`;
+const STEAK_MEDIUM_DISH = `${PLATE(false)}<g transform="translate(9 9) scale(.62)">${STEAK_DONENESS('medium')}</g>`;
+const STEAK_WELL_DISH = `${PLATE(false)}<g transform="translate(9 9) scale(.62)">${STEAK_DONENESS('well')}</g>`;
+const PIE_DISH = `${PLATE(false)}<g transform="translate(8 6) scale(.66)">${PIE_ITEM('cooked')}</g>`;
 
 const TABLE = `<g stroke="${O}" stroke-width="2.5"><ellipse cx="24" cy="18" rx="19" ry="9" fill="#d6a76a"/><ellipse cx="24" cy="16" rx="14" ry="5" fill="#e8c28a" stroke="none"/><path d="M10 22v18M38 22v18M24 27v14" fill="none" stroke-width="4"/></g>`;
 const CUSTOMER = `<g stroke="${O}" stroke-width="2.5"><path d="M8 44c0-10 7-16 16-16s16 6 16 16z" fill="#5aa9e6"/><circle cx="24" cy="16" r="10" fill="#ffd9b0"/><path d="M14 14c1-8 19-8 20 0-5-3-15-3-20 0z" fill="#6b4226"/><circle cx="20" cy="17" r="1.4" fill="${O}" stroke="none"/><circle cx="28" cy="17" r="1.4" fill="${O}" stroke="none"/><path d="M20 21c2 2 6 2 8 0" fill="none" stroke-width="2"/></g>`;
@@ -100,8 +131,16 @@ export function getRecipeIcon(recipeId: RecipeId): string {
       return svg(CHEESEBURGER);
     case 'steak':
       return svg(STEAK_DISH);
+    case 'steak_rare':
+      return svg(STEAK_RARE_DISH);
+    case 'steak_medium':
+      return svg(STEAK_MEDIUM_DISH);
+    case 'steak_well':
+      return svg(STEAK_WELL_DISH);
     case 'pizza':
       return svg(PIZZA);
+    case 'pie':
+      return svg(PIE_DISH);
   }
 }
 
@@ -174,6 +213,15 @@ const HAND = `<g stroke="${O}" stroke-width="2.5"><path d="M12 24V12a3 3 0 0 1 6
 const DROP = `<g stroke="${O}" stroke-width="2.5"><path d="M24 4v20M14 16l10 10 10-10" fill="none" stroke-width="4"/><rect x="6" y="34" width="36" height="8" rx="3" fill="#d6a76a"/></g>`;
 const SPARK = `<g stroke="${O}" stroke-width="2.5"><path d="M24 4l4 14 14 6-14 6-4 14-4-14-14-6 14-6z" fill="#e8e1d5"/></g>`;
 
+const QUESTION = `<g stroke="${O}" stroke-width="2.5"><circle cx="24" cy="24" r="19" fill="#2f80ed"/><circle cx="24" cy="24" r="14.5" fill="#56a0ff" stroke="none"/><path d="M18.5 18.5c0-3.5 2.7-6 6-6 3.5 0 6 2.2 6 5.2 0 2.5-1.6 3.8-3.5 4.8-1.6.9-2.8 1.6-2.8 3.6v.8" fill="none" stroke="#ffffff" stroke-width="4.2"/><circle cx="24.2" cy="33.8" r="2.6" fill="#ffffff" stroke="none"/></g>`;
+const PHONE = `<g stroke="${O}" stroke-width="2.4"><rect x="9" y="25" width="30" height="15" rx="5" fill="#2f80ed"/><circle cx="24" cy="33" r="4.5" fill="#fffdf7"/><path d="M8 18c3-7 29-7 32 0 1.5 3.5-1 7-5 7h-3c-1.5 0-2.5-1-3-3h-10c-.5 2-1.5 3-3 3h-3c-4 0-6.5-3.5-5-7z" fill="#ffd23f"/><path d="M17 18v7M31 18v7" fill="none" stroke-width="2.5"/></g>`;
+const HEART = `<g stroke="${O}" stroke-width="2.5"><path d="M24 41C16 34 6 27 6 17.5 6 11.2 10.8 7 16.5 7c3.3 0 6.1 1.7 7.5 4.2C25.4 8.7 28.2 7 31.5 7 37.2 7 42 11.2 42 17.5 42 27 32 34 24 41z" fill="#f04747"/><ellipse cx="15" cy="15.5" rx="3.2" ry="2" transform="rotate(-30 15 15.5)" fill="#ffa8a8" stroke="none"/></g>`;
+const HEART_EMPTY = `<g stroke="${O}" stroke-width="2.5"><path d="M24 41C16 34 6 27 6 17.5 6 11.2 10.8 7 16.5 7c3.3 0 6.1 1.7 7.5 4.2C25.4 8.7 28.2 7 31.5 7 37.2 7 42 11.2 42 17.5 42 27 32 34 24 41z" fill="#e6dcc6" opacity=".75"/></g>`;
+const BLUEPRINT = `<g stroke="${O}" stroke-width="2.4"><rect x="5" y="10" width="38" height="28" rx="4" fill="#2b7de9"/><path d="M6 12l18 14L42 12" fill="#4e9af5"/><path d="M11 33h10M11 28h6M31 28h6M31 33h6" fill="none" stroke="#cde4ff" stroke-width="2"/><circle cx="24" cy="25" r="4.5" fill="#ffd23f"/></g>`;
+const CABINET = `<g stroke="${O}" stroke-width="2.4"><rect x="10" y="6" width="28" height="36" rx="4" fill="#6b839e"/><rect x="14" y="11" width="20" height="11" rx="2" fill="#9fb3c8"/><rect x="14" y="26" width="20" height="11" rx="2" fill="#9fb3c8"/><rect x="20" y="15" width="8" height="3" rx="1.5" fill="#ffd23f"/><rect x="20" y="30" width="8" height="3" rx="1.5" fill="#ffd23f"/></g>`;
+const REROLL = `<g stroke="${O}" stroke-width="2.4"><path d="M12 22a12 12 0 0 1 21-8" fill="none" stroke="#2f80ed" stroke-width="4.5"/><path d="M36 26a12 12 0 0 1-21 8" fill="none" stroke="#ffd23f" stroke-width="4.5"/><path d="M35 7l2 10-10-2z" fill="#2f80ed"/><path d="M13 41l-2-10 10 2z" fill="#ffd23f"/><rect x="19" y="19" width="10" height="10" rx="2.5" fill="#fffdf7"/><circle cx="22.3" cy="22.3" r="1.2" fill="${O}" stroke="none"/><circle cx="25.7" cy="25.7" r="1.2" fill="${O}" stroke="none"/></g>`;
+const TROPHY = `<g stroke="${O}" stroke-width="2.4"><path d="M12 12H6c0 8 4 12 9 12M36 12h6c0 8-4 12-9 12" fill="none" stroke="#f2b705" stroke-width="4"/><path d="M12 8h24v12c0 7-5 12-12 12s-12-5-12-12z" fill="#ffd23f"/><rect x="21" y="31" width="6" height="6" fill="#e0a916"/><rect x="14" y="37" width="20" height="5" rx="2" fill="#c98a00"/><path d="M24 13l2 4 4.5.6-3.2 3.1.8 4.4-4.1-2.1-4.1 2.1.8-4.4-3.2-3.1L22 17z" fill="#fff6cc" stroke-width="1.6"/></g>`;
+
 export const ICONS = {
   clock: svg(CLOCK),
   coin: svg(COIN),
@@ -202,7 +250,11 @@ export const ICONS = {
   soup: svg(SOUP),
   cheeseburger: svg(CHEESEBURGER),
   steak: svg(STEAK_DISH),
+  steak_rare: svg(STEAK_RARE_DISH),
+  steak_medium: svg(STEAK_MEDIUM_DISH),
+  steak_well: svg(STEAK_WELL_DISH),
   pizza: svg(PIZZA),
+  pie: svg(PIE_DISH),
   dough: svg(DOUGH('raw')),
   table: svg(TABLE),
   customer: svg(CUSTOMER),
@@ -227,6 +279,14 @@ export const ICONS = {
   hatToque: svg(HAT_TOQUE),
   hatBandana: svg(HAT_BANDANA),
   hatCrown: svg(HAT_CROWN),
+  question: svg(QUESTION),
+  phone: svg(PHONE),
+  heart: svg(HEART),
+  heartEmpty: svg(HEART_EMPTY),
+  blueprint: svg(BLUEPRINT),
+  cabinet: svg(CABINET),
+  reroll: svg(REROLL),
+  trophy: svg(TROPHY),
 } as const;
 
 export function getApplianceIcon(id: ApplianceId): string {
@@ -239,6 +299,27 @@ export function getApplianceIcon(id: ApplianceId): string {
       return ICONS.dishwasher;
     case 'safety_hob':
       return ICONS.safety_hob;
+  }
+}
+
+export function getBlueprintIcon(kind: BlueprintKind): string {
+  switch (kind) {
+    case 'conveyor':
+      return ICONS.conveyor;
+    case 'mixer':
+      return ICONS.mixer;
+    case 'dishwasher':
+      return ICONS.dishwasher;
+    case 'safety_hob':
+      return ICONS.safety_hob;
+    case 'extra_table':
+      return ICONS.table;
+    case 'extra_stove':
+      return ICONS.flame;
+    case 'extra_board':
+      return ICONS.knife;
+    case 'extra_plates':
+      return ICONS.plate;
   }
 }
 
@@ -260,6 +341,10 @@ export function getActionIcon(ctx: ActionContext): string {
       return svg(PLATE(false));
     case 'TRASH':
       return svg(TRASH);
+    case 'TAKE_ORDER':
+      return svg(QUESTION);
+    case 'CALL_CUSTOMER':
+      return svg(PHONE);
     case 'NONE':
       return svg(SPARK);
   }
@@ -275,5 +360,7 @@ export const ACTION_LABELS: Record<ActionContext, string> = {
   SERVE: 'SERVİS',
   TRASH: 'ÇÖP',
   PLATE: 'TABAKLA',
+  TAKE_ORDER: 'SİPARİŞ AL',
+  CALL_CUSTOMER: 'ÇAĞIR',
 };
 

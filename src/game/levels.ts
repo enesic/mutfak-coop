@@ -39,6 +39,7 @@ export const LAYOUT_LEGEND: Record<string, { type: StationType; crate?: Ingredie
   U: { type: 'table' },
   E: { type: 'door' },
   P: { type: 'plant' },
+  J: { type: 'booking_desk' },
   L: { type: 'crate', crate: 'lettuce' },
   T: { type: 'crate', crate: 'tomato' },
   M: { type: 'crate', crate: 'meat' },
@@ -80,7 +81,7 @@ export function getApplianceIdFromChar(ch: string): ApplianceId | null {
 }
 
 /** Codes that chefs must be able to reach (adjacent to walkable floor). */
-const FUNCTIONAL_CODES = new Set(['K', 'S', 'W', 'R', 'D', 'O', 'X', 'U', 'L', 'T', 'M', 'B', 'C', 'A']);
+const FUNCTIONAL_CODES = new Set(['K', 'S', 'W', 'R', 'D', 'O', 'X', 'U', 'J', 'L', 'T', 'M', 'B', 'C', 'A']);
 
 /** Codes that can never be moved by the layout editor. */
 const LOCKED_CODES = new Set(['1', '2', 'E']);
@@ -93,6 +94,10 @@ const CRATE_CODE: Record<IngredientType, string> = {
   cheese: 'C',
   dough: 'A',
   steak: 'M',
+  steak_rare: 'M',
+  steak_medium: 'M',
+  steak_well: 'M',
+  pie: 'A',
 };
 
 export function isWalkableType(type: StationType | undefined): boolean {

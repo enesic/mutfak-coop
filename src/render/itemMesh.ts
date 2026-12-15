@@ -5,6 +5,7 @@ import type {
   PlateIngredient,
   PotItem,
   PrepState,
+  RecipeId,
 } from '../types/game';
 import type { RenderAssets } from './materialPool';
 
@@ -441,7 +442,40 @@ function buildDoughMesh(prep: PrepState, assets: RenderAssets): THREE.Group {
   return g;
 }
 
-function buildSteakMesh(prep: PrepState, assets: RenderAssets): THREE.Group {
+type SteakDoneness = 'rare' | 'medium' | 'well';
+
+function isSteakIngredient(ingredient: IngredientType): boolean {
+  return (
+    ingredient === 'steak' ||
+    ingredient === 'steak_rare' ||
+    ingredient === 'steak_medium' ||
+    ingredient === 'steak_well'
+  );
+}
+
+function isSteakRecipe(recipeId?: RecipeId): boolean {
+  return (
+    recipeId === 'steak' ||
+    recipeId === 'steak_rare' ||
+    recipeId === 'steak_medium' ||
+    recipeId === 'steak_well'
+  );
+}
+
+function getSteakDoneness(
+  ingredient?: IngredientType,
+  recipeId?: RecipeId
+): SteakDoneness {
+  if (ingredient === 'steak_rare' || recipeId === 'steak_rare') return 'rare';
+  if (ingredient === 'steak_well' || recipeId === 'steak_well') return 'well';
+  return 'medium';
+}
+
+function buildSteakMesh(
+  doneness: SteakDoneness,
+  prep: PrepState,
+  assets: RenderAssets
+): THREE.Group {
   if (prep === 'burnt') return buildBurntLump(assets);
   const g = new THREE.Group();
 
@@ -459,13 +493,106 @@ function buildSteakMesh(prep: PrepState, assets: RenderAssets): THREE.Group {
     return g;
   }
 
-  // Cooked: seared dark-brown rectangular/oval steak with distinct dark grill stripes + herb-butter pat
-  const searedEdge = new THREE.Mesh(assets.unitCylinder16, assets.steakEdge);
+  if (doneness === 'rare') {
+    // Rare: seared light-brown outer rim with an unmistakable juicy bright pink-red center
+    const searedEdge = new THREE.Mesh(assets.unitCylinder16, assets.steakRareEdge);
+    searedEdge.scale.set(0.41, 0.072, 0.28);
+    searedEdge.position.y = 0.038;
+    g.add(searedEdge);
+
+    const pinkCenter = new THREE.Mesh(assets.unitCylinder16, assets.steakRareCenter);
+    pinkCenter.scale.set(0.31, 0.08, 0.195);
+    pinkCenter.position.y = 0.045;
+    g.add(pinkCenter);
+
+    // Subtle glossy rosy center highlight so rare reads clearly even from high isometric angle
+    const juicyHighlight = new THREE.Mesh(
+      assets.unitCylinder12,
+      assets.steakRareHighlight
+    );
+    juicyHighlight.scale.set(0.17, 0.014, 0.095);
+    juicyHighlight.position.set(-0.02, 0.084, -0.01);
+    juicyHighlight.rotation.y = 0.2;
+    g.add(juicyHighlight);
+
+    // Light sear accents near the outer ends (leaving the bright pink center unobstructed)
+    for (const sx of [-0.135, 0.135]) {
+      const sear = new THREE.Mesh(assets.unitBox, assets.steakMediumEdge);
+      sear.scale.set(0.02, 0.012, 0.14);
+      sear.position.set(sx, 0.076, 0);
+      sear.rotation.y = 0.38;
+      g.add(sear);
+    }
+
+    return g;
+  }
+
+  if (doneness === 'well') {
+    // Well-Done: deep dark-brown char-grilled steak with crisp dark grill marks & rosemary sprig
+    const searedEdge = new THREE.Mesh(assets.unitCylinder16, assets.steakWellEdge);
+    searedEdge.scale.set(0.4, 0.07, 0.265);
+    searedEdge.position.y = 0.036;
+    g.add(searedEdge);
+
+    const steakTop = new THREE.Mesh(assets.unitCylinder16, assets.steakWellTop);
+    steakTop.scale.set(0.36, 0.076, 0.235);
+    steakTop.position.y = 0.042;
+    g.add(steakTop);
+
+    // Crisp dark char-grill crosshatch stripes
+    const stripeXs = [-0.11, -0.037, 0.037, 0.11];
+    for (const sx of stripeXs) {
+      const stripe = new THREE.Mesh(assets.unitBox, assets.steakWellGrill);
+      stripe.scale.set(0.024, 0.012, 0.18);
+      stripe.position.set(sx, 0.084, 0);
+      stripe.rotation.y = 0.45;
+      g.add(stripe);
+    }
+    for (const sz of [-0.045, 0.045]) {
+      const cross = new THREE.Mesh(assets.unitBox, assets.steakWellGrill);
+      cross.scale.set(0.24, 0.011, 0.02);
+      cross.position.set(0, 0.084, sz);
+      cross.rotation.y = 0.45;
+      g.add(cross);
+    }
+
+    // Fresh 3D rosemary sprig resting diagonally on top
+    const sprig = new THREE.Group();
+    sprig.position.set(0.01, 0.092, 0.0);
+    sprig.rotation.y = -0.35;
+
+    const stem = new THREE.Mesh(assets.unitBox, assets.rosemaryStem);
+    stem.scale.set(0.21, 0.014, 0.016);
+    sprig.add(stem);
+
+    const needleXs = [-0.075, -0.035, 0.005, 0.045, 0.08];
+    for (let i = 0; i < needleXs.length; i++) {
+      const nx = needleXs[i];
+      for (const side of [-1, 1]) {
+        const needle = new THREE.Mesh(assets.unitBox, assets.rosemaryNeedle);
+        needle.scale.set(0.048, 0.014, 0.016);
+        needle.position.set(nx, 0.007, side * 0.022);
+        needle.rotation.y = side * -0.68;
+        needle.rotation.x = side * 0.18;
+        sprig.add(needle);
+      }
+    }
+    const tip = new THREE.Mesh(assets.unitBox, assets.rosemaryNeedle);
+    tip.scale.set(0.044, 0.014, 0.018);
+    tip.position.set(0.115, 0.008, 0);
+    sprig.add(tip);
+
+    g.add(sprig);
+    return g;
+  }
+
+  // Medium (and legacy 'steak'): rich warm medium-brown seared steak with dark grill marks & golden butter pat
+  const searedEdge = new THREE.Mesh(assets.unitCylinder16, assets.steakMediumEdge);
   searedEdge.scale.set(0.4, 0.072, 0.27);
   searedEdge.position.y = 0.038;
   g.add(searedEdge);
 
-  const steakTop = new THREE.Mesh(assets.unitCylinder16, assets.steakCooked);
+  const steakTop = new THREE.Mesh(assets.unitCylinder16, assets.steakMediumTop);
   steakTop.scale.set(0.36, 0.078, 0.24);
   steakTop.position.y = 0.044;
   g.add(steakTop);
@@ -480,27 +607,154 @@ function buildSteakMesh(prep: PrepState, assets: RenderAssets): THREE.Group {
     g.add(stripe);
   }
 
-  // Tiny melting yellow herb-butter pat on top
+  // Melting golden butter pat on top
   const butterMelt = new THREE.Mesh(assets.unitCylinder12, assets.butterPat);
-  butterMelt.scale.set(0.125, 0.009, 0.11);
+  butterMelt.scale.set(0.13, 0.009, 0.115);
   butterMelt.position.set(0.01, 0.088, 0.005);
   g.add(butterMelt);
 
   const butterCube = new THREE.Mesh(assets.unitBox, assets.butterPat);
-  butterCube.scale.set(0.078, 0.028, 0.078);
-  butterCube.position.set(0.01, 0.101, 0.005);
+  butterCube.scale.set(0.082, 0.03, 0.082);
+  butterCube.position.set(0.01, 0.102, 0.005);
   butterCube.rotation.y = 0.35;
   g.add(butterCube);
 
   const herbDot1 = new THREE.Mesh(assets.unitBox, assets.herbSpeck);
   herbDot1.scale.set(0.02, 0.008, 0.02);
-  herbDot1.position.set(-0.005, 0.117, 0.012);
+  herbDot1.position.set(-0.005, 0.119, 0.012);
   g.add(herbDot1);
 
   const herbDot2 = new THREE.Mesh(assets.unitBox, assets.herbSpeck);
   herbDot2.scale.set(0.018, 0.008, 0.018);
-  herbDot2.position.set(0.024, 0.117, -0.01);
+  herbDot2.position.set(0.024, 0.119, -0.01);
   g.add(herbDot2);
+
+  return g;
+}
+
+function buildPieMesh(prep: PrepState, assets: RenderAssets): THREE.Group {
+  const g = new THREE.Group();
+
+  // Aluminum baking tin base
+  const tinBase = new THREE.Mesh(
+    assets.unitCylinder16,
+    prep === 'burnt' ? assets.steelDark : assets.pieTin
+  );
+  tinBase.scale.set(0.39, 0.056, 0.39);
+  tinBase.position.y = 0.03;
+  g.add(tinBase);
+
+  const tinLip = new THREE.Mesh(
+    assets.unitCylinder16,
+    prep === 'burnt' ? assets.steelDark : assets.steel
+  );
+  tinLip.scale.set(0.425, 0.016, 0.425);
+  tinLip.position.y = 0.058;
+  g.add(tinLip);
+
+  if (prep === 'burnt') {
+    // Charred dark-black meat pie in tin
+    const charDome = new THREE.Mesh(assets.unitCylinder16, assets.burnt);
+    charDome.scale.set(0.36, 0.072, 0.36);
+    charDome.position.y = 0.082;
+    g.add(charDome);
+
+    const charChunk1 = new THREE.Mesh(assets.unitBox, assets.burntCrust);
+    charChunk1.scale.set(0.15, 0.032, 0.12);
+    charChunk1.position.set(-0.04, 0.122, 0.03);
+    charChunk1.rotation.set(0.12, 0.55, 0.1);
+    g.add(charChunk1);
+
+    const charChunk2 = new THREE.Mesh(assets.unitBox, assets.burnt);
+    charChunk2.scale.set(0.13, 0.028, 0.11);
+    charChunk2.position.set(0.06, 0.12, -0.04);
+    charChunk2.rotation.set(-0.1, -0.4, 0.14);
+    g.add(charChunk2);
+
+    return g;
+  }
+
+  if (prep === 'raw' || prep === 'chopped') {
+    // Pale fluted cream dough crust in tin with visible minced meat filling in the center
+    const doughBase = new THREE.Mesh(assets.unitCylinder16, assets.pieDoughRaw);
+    doughBase.scale.set(0.365, 0.048, 0.365);
+    doughBase.position.y = 0.064;
+    g.add(doughBase);
+
+    // Fluted raw pale dough scallops around the rim
+    const fluteCount = 10;
+    for (let i = 0; i < fluteCount; i++) {
+      const a = (i / fluteCount) * Math.PI * 2;
+      const scallop = new THREE.Mesh(assets.unitSphere, assets.pieDoughRaw);
+      scallop.scale.set(0.072, 0.044, 0.072);
+      scallop.position.set(Math.cos(a) * 0.168, 0.088, Math.sin(a) * 0.168);
+      g.add(scallop);
+    }
+
+    // Visible minced meat filling nestled in the open center
+    const meatFilling = new THREE.Mesh(assets.unitCylinder16, assets.pieFillingRaw);
+    meatFilling.scale.set(0.28, 0.045, 0.28);
+    meatFilling.position.y = 0.082;
+    g.add(meatFilling);
+
+    // Textured savory minced-meat chunks & herb flecks on the raw filling
+    const bits: [number, number, number, boolean][] = [
+      [-0.055, 0.106, 0.04, false],
+      [0.06, 0.108, -0.03, false],
+      [-0.015, 0.11, -0.06, false],
+      [0.035, 0.106, 0.055, false],
+      [-0.02, 0.108, 0.01, true],
+      [0.045, 0.107, -0.005, true],
+    ];
+    for (let i = 0; i < bits.length; i++) {
+      const [bx, by, bz, isHerb] = bits[i];
+      const bit = new THREE.Mesh(
+        assets.unitBox,
+        isHerb ? assets.herbSpeck : i % 2 === 0 ? assets.meatRaw : assets.meatFat
+      );
+      bit.scale.set(isHerb ? 0.026 : 0.052, 0.018, isHerb ? 0.022 : 0.044);
+      bit.position.set(bx, by, bz);
+      bit.rotation.y = i * 0.85;
+      g.add(bit);
+    }
+
+    return g;
+  }
+
+  // Cooked: golden-brown baked fluted meat pie with a neat lattice/vent top
+  const pieBody = new THREE.Mesh(assets.unitCylinder16, assets.pieCrustBaked);
+  pieBody.scale.set(0.365, 0.074, 0.365);
+  pieBody.position.y = 0.082;
+  g.add(pieBody);
+
+  // Fluted crimped golden-amber outer crust ring
+  const fluteCount = 10;
+  for (let i = 0; i < fluteCount; i++) {
+    const a = (i / fluteCount) * Math.PI * 2;
+    const crimp = new THREE.Mesh(assets.unitSphere, assets.pieCrustEdge);
+    crimp.scale.set(0.074, 0.046, 0.074);
+    crimp.position.set(Math.cos(a) * 0.168, 0.108, Math.sin(a) * 0.168);
+    g.add(crimp);
+  }
+
+  // Warm recessed dark meat gravy visible beneath the crisp lattice top
+  const fillingPeek = new THREE.Mesh(assets.unitCylinder16, assets.pieFillingPeek);
+  fillingPeek.scale.set(0.245, 0.014, 0.245);
+  fillingPeek.position.y = 0.118;
+  g.add(fillingPeek);
+
+  // Neat criss-cross golden baked lattice strips across the top
+  for (const offset of [-0.055, 0.055]) {
+    const stripX = new THREE.Mesh(assets.unitBox, assets.pieCrustEdge);
+    stripX.scale.set(0.26, 0.022, 0.036);
+    stripX.position.set(0, 0.129, offset);
+    g.add(stripX);
+
+    const stripZ = new THREE.Mesh(assets.unitBox, assets.pieCrustBaked);
+    stripZ.scale.set(0.036, 0.024, 0.26);
+    stripZ.position.set(offset, 0.131, 0);
+    g.add(stripZ);
+  }
 
   return g;
 }
@@ -523,8 +777,15 @@ function buildIngredientMesh(
       return buildCheeseMesh(prep, assets);
     case 'dough':
       return buildDoughMesh(prep, assets);
+    case 'steak_rare':
+      return buildSteakMesh('rare', prep, assets);
+    case 'steak_medium':
     case 'steak':
-      return buildSteakMesh(prep, assets);
+      return buildSteakMesh('medium', prep, assets);
+    case 'steak_well':
+      return buildSteakMesh('well', prep, assets);
+    case 'pie':
+      return buildPieMesh(prep, assets);
   }
 }
 
@@ -815,15 +1076,17 @@ function buildPlatedSalad(
 
 function buildPlatedSteak(
   contents: PlateIngredient[],
+  matchedRecipeId: RecipeId | undefined,
   assets: RenderAssets
 ): THREE.Group {
   const plated = new THREE.Group();
   const baseY = 0.044;
 
-  const steakEntry = contents.find((c) => c.ingredient === 'steak');
+  const steakEntry = contents.find((c) => isSteakIngredient(c.ingredient));
   const prep: PrepState = steakEntry?.prep ?? 'cooked';
+  const doneness = getSteakDoneness(steakEntry?.ingredient, matchedRecipeId);
 
-  const steakMesh = buildSteakMesh(prep, assets);
+  const steakMesh = buildSteakMesh(doneness, prep, assets);
   steakMesh.position.set(-0.015, baseY, 0.01);
   steakMesh.rotation.y = 0.2;
   steakMesh.scale.setScalar(1.06);
@@ -843,6 +1106,33 @@ function buildPlatedSteak(
       leaf.rotation.set(0.18, ry, 0.12);
       plated.add(leaf);
     }
+  }
+
+  return plated;
+}
+
+function buildPlatedPie(
+  contents: PlateIngredient[],
+  assets: RenderAssets
+): THREE.Group {
+  const plated = new THREE.Group();
+  const baseY = 0.044;
+
+  const pieEntry = contents.find((c) => c.ingredient === 'pie');
+  const prep: PrepState = pieEntry?.prep ?? 'cooked';
+
+  const pieMesh = buildPieMesh(prep, assets);
+  pieMesh.position.set(0, baseY, 0);
+  pieMesh.scale.setScalar(1.02);
+  plated.add(pieMesh);
+
+  if (prep === 'cooked') {
+    // Subtle parsley leaf garnish on the plate rim
+    const leaf = new THREE.Mesh(assets.unitBox, assets.herbSpeck);
+    leaf.scale.set(0.048, 0.014, 0.028);
+    leaf.position.set(0.17, baseY + 0.022, -0.11);
+    leaf.rotation.set(0.15, 0.55, 0.1);
+    plated.add(leaf);
   }
 
   return plated;
@@ -940,6 +1230,7 @@ export function createItemVisual(
     const mesh = buildIngredientMesh(item.ingredient, item.prep, assets);
     group.add(mesh);
     hasBurnt = item.prep === 'burnt';
+    hasSteam = item.ingredient === 'pie' && item.prep === 'cooked';
   } else {
     const plateBase = createPlateBaseMesh(item.dirty, assets);
     group.add(plateBase);
@@ -947,7 +1238,8 @@ export function createItemVisual(
     if (item.contents.length > 0) {
       hasBurnt = item.contents.some((c) => c.prep === 'burnt');
       const hasBun = item.contents.some((c) => c.ingredient === 'bun');
-      const hasSteak = item.contents.some((c) => c.ingredient === 'steak');
+      const hasSteak = item.contents.some((c) => isSteakIngredient(c.ingredient));
+      const hasPie = item.contents.some((c) => c.ingredient === 'pie');
       const hasDough = item.contents.some((c) => c.ingredient === 'dough');
       const isSoup =
         item.matchedRecipeId === 'soup' ||
@@ -958,8 +1250,14 @@ export function createItemVisual(
       if (isSoup) {
         group.add(buildPlatedSoup(assets, hasBurnt));
         hasSteam = !hasBurnt;
-      } else if (item.matchedRecipeId === 'steak' || hasSteak) {
-        group.add(buildPlatedSteak(item.contents, assets));
+      } else if (item.matchedRecipeId === 'pie' || hasPie) {
+        group.add(buildPlatedPie(item.contents, assets));
+        hasSteam =
+          !hasBurnt &&
+          (item.matchedRecipeId === 'pie' ||
+            item.contents.some((c) => c.ingredient === 'pie' && c.prep === 'cooked'));
+      } else if (isSteakRecipe(item.matchedRecipeId) || hasSteak) {
+        group.add(buildPlatedSteak(item.contents, item.matchedRecipeId, assets));
         hasSteam = !hasBurnt;
       } else if (item.matchedRecipeId === 'pizza' || hasDough) {
         const isCompletePizza = item.matchedRecipeId === 'pizza';

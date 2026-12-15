@@ -59,6 +59,27 @@ export const RECIPES: Record<RecipeId, RecipeDefinition> = {
     reward: 55,
     timeLimit: 60,
   },
+  steak_rare: {
+    id: 'steak_rare',
+    name: 'Az Pişmiş Biftek',
+    ingredients: [{ ingredient: 'steak_rare', prep: 'cooked' }],
+    reward: 55,
+    timeLimit: 60,
+  },
+  steak_medium: {
+    id: 'steak_medium',
+    name: 'Orta Pişmiş Biftek',
+    ingredients: [{ ingredient: 'steak_medium', prep: 'cooked' }],
+    reward: 60,
+    timeLimit: 65,
+  },
+  steak_well: {
+    id: 'steak_well',
+    name: 'İyi Pişmiş Biftek',
+    ingredients: [{ ingredient: 'steak_well', prep: 'cooked' }],
+    reward: 65,
+    timeLimit: 70,
+  },
   pizza: {
     id: 'pizza',
     name: 'Odun Ateşi Pizza',
@@ -70,9 +91,27 @@ export const RECIPES: Record<RecipeId, RecipeDefinition> = {
     reward: 80,
     timeLimit: 75,
   },
+  pie: {
+    id: 'pie',
+    name: 'Etli Turta',
+    ingredients: [{ ingredient: 'pie', prep: 'cooked' }],
+    reward: 75,
+    timeLimit: 72,
+  },
 };
 
-export const RECIPE_IDS: RecipeId[] = ['salad', 'burger', 'soup', 'cheeseburger', 'steak', 'pizza'];
+export const RECIPE_IDS: RecipeId[] = [
+  'salad',
+  'burger',
+  'soup',
+  'cheeseburger',
+  'steak',
+  'steak_rare',
+  'steak_medium',
+  'steak_well',
+  'pizza',
+  'pie',
+];
 
 /** The prep state in which each ingredient may be put on a plate by hand. */
 export const PLATE_READY_PREP: Record<IngredientType, PrepState> = {
@@ -83,11 +122,15 @@ export const PLATE_READY_PREP: Record<IngredientType, PrepState> = {
   cheese: 'chopped',
   dough: 'cooked',
   steak: 'cooked',
+  steak_rare: 'cooked',
+  steak_medium: 'cooked',
+  steak_well: 'cooked',
+  pie: 'cooked',
 };
 
 /**
  * Crate a plated ingredient originally comes from. Steak is grilled from a raw meat
- * crate item, everything else comes from its own crate.
+ * crate item; meat pie combines dough + meat crates; everything else comes from its own crate.
  */
 export const CRATE_SOURCE: Record<IngredientType, IngredientType> = {
   lettuce: 'lettuce',
@@ -97,13 +140,28 @@ export const CRATE_SOURCE: Record<IngredientType, IngredientType> = {
   cheese: 'cheese',
   dough: 'dough',
   steak: 'meat',
+  steak_rare: 'meat',
+  steak_medium: 'meat',
+  steak_well: 'meat',
+  pie: 'dough',
 };
 
 export const POT_CAPACITY = 3;
 
-/** Ingredients (crates) needed to cook a recipe (steak -> meat crate). */
+/** Ingredients (crates) needed to cook a recipe (steak -> meat crate; pie -> dough + meat crates). */
 export function ingredientsForRecipe(id: RecipeId): IngredientType[] {
+  if (id === 'pie') return ['dough', 'meat'];
   return [...new Set(RECIPES[id].ingredients.map((i) => CRATE_SOURCE[i.ingredient]))];
+}
+
+/** True if a plated recipe satisfies a customer/ticket order (legacy `steak` accepts any steak doneness). */
+export function recipeSatisfiesOrder(served: RecipeId | undefined, wanted: RecipeId): boolean {
+  if (!served) return false;
+  if (served === wanted) return true;
+  if (wanted === 'steak' && (served === 'steak_rare' || served === 'steak_medium' || served === 'steak_well')) {
+    return true;
+  }
+  return false;
 }
 
 /** True if the recipe needs a stove (anything cooked, or the soup pot). */
@@ -171,31 +229,71 @@ export function canChop(item: ItemState | null | undefined): boolean {
 }
 
 /**
+ * PlateUp! multi-stage steak progression:
+ * - meat:raw          -> steak_rare:cooked
+ * - steak_rare:cooked -> steak_medium:cooked
+ * - steak_medium:cooked -> steak_well:cooked
+ */
+export function getNextSteakStage(item: IngredientItem): IngredientItem | null {
+  if (item.kind !== 'ingredient') return null;
+  if (item.ingredient === 'meat' && item.prep === 'raw') {
+    return { kind: 'ingredient', ingredient: 'steak_rare', prep: 'cooked' };
+  }
+  if (item.ingredient === 'steak_rare' && item.prep === 'cooked') {
+    return { kind: 'ingredient', ingredient: 'steak_medium', prep: 'cooked' };
+  }
+  if (item.ingredient === 'steak_medium' && item.prep === 'cooked') {
+    return { kind: 'ingredient', ingredient: 'steak_well', prep: 'cooked' };
+  }
+  return null;
+}
+
+/** True when `a` and `b` are `dough:chopped` + `meat:chopped` (in either order) to form a raw Meat Pie. */
+export function canCombineForPie(a: ItemState | null | undefined, b: ItemState | null | undefined): boolean {
+  if (!a || !b || a.kind !== 'ingredient' || b.kind !== 'ingredient') return false;
+  if (a.prep !== 'chopped' || b.prep !== 'chopped') return false;
+  return (
+    (a.ingredient === 'dough' && b.ingredient === 'meat') ||
+    (a.ingredient === 'meat' && b.ingredient === 'dough')
+  );
+}
+
+/**
  * Ingredients that cook on a bare stove:
- * - meat:chopped  -> meat:cooked  (burger patty)
- * - meat:raw      -> steak:cooked (grilled steak)
- * - dough:chopped -> dough:cooked (pizza base)
+ * - meat:chopped        -> meat:cooked (burger patty)
+ * - meat:raw            -> steak_rare:cooked -> steak_medium:cooked -> steak_well:cooked
+ * - dough:chopped       -> dough:cooked (pizza base)
+ * - pie:raw             -> pie:cooked (baked meat pie)
  */
 export function canCook(item: ItemState | null | undefined): boolean {
   if (!item || item.kind !== 'ingredient') return false;
-  if (item.ingredient === 'meat') return item.prep === 'chopped' || item.prep === 'raw';
+  if (getNextSteakStage(item) !== null) return true;
+  if (item.ingredient === 'meat') return item.prep === 'chopped';
   if (item.ingredient === 'dough') return item.prep === 'chopped';
+  if (item.ingredient === 'pie') return item.prep === 'raw';
   return false;
 }
 
-/** The ingredient a stove produces from `item` once cooking completes (pure). */
+/** The ingredient a stove produces from `item` once the current cooking stage completes (pure). */
 export function cookResult(item: IngredientItem): IngredientItem {
-  if (item.ingredient === 'meat' && item.prep === 'raw') return { kind: 'ingredient', ingredient: 'steak', prep: 'cooked' };
+  const nextSteak = getNextSteakStage(item);
+  if (nextSteak) return nextSteak;
   return { kind: 'ingredient', ingredient: item.ingredient, prep: 'cooked' };
 }
 
-/** Cooked stove items that keep burning while left on a stove. */
+/** Cooked stove items that keep burning while left on a regular stove. */
 export function isCookedStoveItem(item: ItemState | null | undefined): boolean {
   return (
     !!item &&
     item.kind === 'ingredient' &&
     item.prep === 'cooked' &&
-    (item.ingredient === 'meat' || item.ingredient === 'steak' || item.ingredient === 'dough')
+    (item.ingredient === 'meat' ||
+      item.ingredient === 'steak' ||
+      item.ingredient === 'steak_rare' ||
+      item.ingredient === 'steak_medium' ||
+      item.ingredient === 'steak_well' ||
+      item.ingredient === 'dough' ||
+      item.ingredient === 'pie')
   );
 }
 
