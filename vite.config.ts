@@ -7,7 +7,7 @@ export default defineConfig({
     port: 5173
   },
   build: {
-    target: 'es2020',
+    target: ['es2019', 'chrome74'],
     sourcemap: false,
     rollupOptions: {
       output: {
