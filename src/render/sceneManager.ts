@@ -6,6 +6,7 @@ import type {
   GameState,
 } from '../types/game';
 import { ChefVisual } from './chefMesh';
+import { CustomerVisual } from './customerMesh';
 import {
   buildKitchen,
   COUNTER_TOP_Y,
@@ -48,12 +49,15 @@ export class KitchenSceneManager {
 
   private kitchenRoot: THREE.Group | null = null;
   private stations = new Map<string, StationVisual>();
+  private stationSignatures = new Map<string, string>();
   private chefs = new Map<string, ChefVisual>();
+  private customers = new Map<string, CustomerVisual>();
   private highlights = new Map<string, TargetHighlightVisual>();
   private readonly designHighlight: THREE.Group;
   private designSelection: { gx: number; gz: number } | null = null;
 
   private readonly activePlayerIds = new Set<string>();
+  private readonly activeCustomerIds = new Set<string>();
   private readonly targetedStations = new Set<string>();
   private readonly scratchVec = new THREE.Vector3();
   private readonly raycaster = new THREE.Raycaster();
@@ -128,18 +132,8 @@ export class KitchenSceneManager {
       return true;
     }
     for (const s of state.stations) {
-      if (s.type === 'floor') {
-        if (this.stations.has(s.id)) return true;
-        continue;
-      }
-      const existing = this.stations.get(s.id);
-      if (
-        !existing ||
-        existing.type !== s.type ||
-        existing.gx !== s.gx ||
-        existing.gz !== s.gz ||
-        existing.crateIngredient !== s.crateIngredient
-      ) {
+      const sig = `${s.type}:${s.crateIngredient ?? ''}:${s.gx},${s.gz}`;
+      if (this.stationSignatures.get(s.id) !== sig) {
         return true;
       }
     }
@@ -152,6 +146,7 @@ export class KitchenSceneManager {
       this.kitchenRoot = null;
     }
     this.stations.clear();
+    this.stationSignatures.clear();
 
     this.gridWidth = state.gridWidth;
     this.gridHeight = state.gridHeight;
@@ -159,6 +154,12 @@ export class KitchenSceneManager {
     this.theme = state.theme;
     this.counterStyle = state.counterStyle ?? 'oak';
     this.lastStationCount = state.stations.length;
+    for (const s of state.stations) {
+      this.stationSignatures.set(
+        s.id,
+        `${s.type}:${s.crateIngredient ?? ''}:${s.gx},${s.gz}`
+      );
+    }
 
     const palette = this.assets.getThemePalette(state.theme);
     this.sceneBackground.setHex(palette.backdropHex);
@@ -172,11 +173,11 @@ export class KitchenSceneManager {
     this.positionDesignSelection();
   }
 
-  private hasNonFloorStationAt(gx: number, gz: number): boolean {
+  private getStationAt(gx: number, gz: number): StationVisual | undefined {
     for (const st of this.stations.values()) {
-      if (st.gx === gx && st.gz === gz) return true;
+      if (st.gx === gx && st.gz === gz) return st;
     }
-    return false;
+    return undefined;
   }
 
   private positionDesignSelection(): void {
@@ -189,7 +190,14 @@ export class KitchenSceneManager {
       this.designHighlight.visible = false;
       return;
     }
-    const y = this.hasNonFloorStationAt(gx, gz) ? COUNTER_TOP_Y + 0.03 : 0.025;
+    const st = this.getStationAt(gx, gz);
+    const y = st
+      ? st.type === 'table'
+        ? 0.8
+        : st.type === 'door'
+          ? 0.04
+          : COUNTER_TOP_Y + 0.03
+      : 0.025;
     this.designHighlight.position.set(gx + 0.5, y, gz + 0.5);
     this.designHighlight.visible = true;
   }
@@ -230,25 +238,25 @@ export class KitchenSceneManager {
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
 
-    // Target slightly north of geometric center so kitchen sits comfortably beneath top HUD
+    // Target slightly north of geometric center so 12x9 restaurant + customer thought bubbles sit comfortably beneath top HUD
     const targetX = this.gridWidth * 0.5;
     const targetY = 0.25;
-    const targetZ = this.gridHeight * 0.5 - 0.18;
+    const targetZ = this.gridHeight * 0.5 - 0.24;
 
     const halfVRad = THREE.MathUtils.degToRad(CAMERA_FOV * 0.5);
     const tanV = Math.tan(halfVRad);
     const tanH = tanV * aspect;
 
     const isPortrait = aspect < 1;
-    const fillX = isPortrait ? 0.92 : 0.88;
-    const maxTopNDC = isPortrait ? 0.72 : 0.76;
-    const maxBottomNDC = isPortrait ? 0.82 : 0.88;
+    const fillX = isPortrait ? 0.92 : 0.86;
+    const maxTopNDC = isPortrait ? 0.7 : 0.72;
+    const maxBottomNDC = isPortrait ? 0.8 : 0.84;
 
     const minX = -0.32;
     const maxX = this.gridWidth + 0.32;
     const minY = -0.28;
-    const maxY = 1.68;
-    const minZ = -0.32;
+    const maxY = 1.78;
+    const minZ = -0.36;
     const maxZ = this.gridHeight + 0.32;
 
     let requiredDist = 14.5;
@@ -391,10 +399,12 @@ export class KitchenSceneManager {
         const sharedTarget = this.targetedStations.has(targetVisual.id);
         this.targetedStations.add(targetVisual.id);
 
+        const surfaceY =
+          targetVisual.type === 'table' ? targetVisual.baseItemY : COUNTER_TOP_Y;
         highlight.group.visible = true;
         highlight.group.position.set(
           targetVisual.gx + 0.5,
-          COUNTER_TOP_Y + (sharedTarget ? 0.042 : 0.015),
+          surfaceY + (sharedTarget ? 0.042 : 0.015),
           targetVisual.gz + 0.5
         );
         const s = (sharedTarget ? 1.045 : 1.0) + pulse * 0.015;
@@ -419,6 +429,30 @@ export class KitchenSceneManager {
         hl.frameMat.dispose();
         hl.tintMat.dispose();
         this.highlights.delete(id);
+      }
+    }
+
+    // 2.5. Sync 3D walking & seated dining room customers
+    this.activeCustomerIds.clear();
+    const stateCustomers = state.customers ?? [];
+    for (const customer of stateCustomers) {
+      this.activeCustomerIds.add(customer.id);
+      let visual = this.customers.get(customer.id);
+      if (!visual || visual.colorIndex !== customer.colorIndex) {
+        if (visual) {
+          this.scene.remove(visual.root);
+        }
+        visual = new CustomerVisual(customer.colorIndex, this.assets);
+        this.customers.set(customer.id, visual);
+        this.scene.add(visual.root);
+      }
+      visual.sync(customer, safeDt, this.elapsedTime);
+    }
+
+    for (const [id, visual] of this.customers.entries()) {
+      if (!this.activeCustomerIds.has(id)) {
+        this.scene.remove(visual.root);
+        this.customers.delete(id);
       }
     }
 
@@ -469,6 +503,9 @@ export class KitchenSceneManager {
     for (const chef of this.chefs.values()) {
       this.scene.remove(chef.root);
     }
+    for (const customer of this.customers.values()) {
+      this.scene.remove(customer.root);
+    }
     for (const hl of this.highlights.values()) {
       this.scene.remove(hl.group);
       hl.frameMat.dispose();
@@ -476,7 +513,9 @@ export class KitchenSceneManager {
     }
 
     this.stations.clear();
+    this.stationSignatures.clear();
     this.chefs.clear();
+    this.customers.clear();
     this.highlights.clear();
 
     this.assets.dispose();

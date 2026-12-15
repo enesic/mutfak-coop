@@ -52,9 +52,27 @@ export const RECIPES: Record<RecipeId, RecipeDefinition> = {
     reward: 85,
     timeLimit: 80,
   },
+  steak: {
+    id: 'steak',
+    name: 'Izgara Biftek',
+    ingredients: [{ ingredient: 'steak', prep: 'cooked' }],
+    reward: 55,
+    timeLimit: 60,
+  },
+  pizza: {
+    id: 'pizza',
+    name: 'Odun Ateşi Pizza',
+    ingredients: [
+      { ingredient: 'dough', prep: 'cooked' },
+      { ingredient: 'tomato', prep: 'chopped' },
+      { ingredient: 'cheese', prep: 'chopped' },
+    ],
+    reward: 80,
+    timeLimit: 75,
+  },
 };
 
-export const RECIPE_IDS: RecipeId[] = ['salad', 'burger', 'soup', 'cheeseburger'];
+export const RECIPE_IDS: RecipeId[] = ['salad', 'burger', 'soup', 'cheeseburger', 'steak', 'pizza'];
 
 /** The prep state in which each ingredient may be put on a plate by hand. */
 export const PLATE_READY_PREP: Record<IngredientType, PrepState> = {
@@ -63,13 +81,35 @@ export const PLATE_READY_PREP: Record<IngredientType, PrepState> = {
   tomato: 'chopped',
   meat: 'cooked',
   cheese: 'chopped',
+  dough: 'cooked',
+  steak: 'cooked',
+};
+
+/**
+ * Crate a plated ingredient originally comes from. Steak is grilled from a raw meat
+ * crate item, everything else comes from its own crate.
+ */
+export const CRATE_SOURCE: Record<IngredientType, IngredientType> = {
+  lettuce: 'lettuce',
+  tomato: 'tomato',
+  meat: 'meat',
+  bun: 'bun',
+  cheese: 'cheese',
+  dough: 'dough',
+  steak: 'meat',
 };
 
 export const POT_CAPACITY = 3;
 
-/** Ingredients (crates) needed to cook a recipe. */
+/** Ingredients (crates) needed to cook a recipe (steak -> meat crate). */
 export function ingredientsForRecipe(id: RecipeId): IngredientType[] {
-  return RECIPES[id].ingredients.map((i) => i.ingredient);
+  return [...new Set(RECIPES[id].ingredients.map((i) => CRATE_SOURCE[i.ingredient]))];
+}
+
+/** True if the recipe needs a stove (anything cooked, or the soup pot). */
+export function recipeNeedsStove(id: RecipeId): boolean {
+  const r = RECIPES[id];
+  return !!r.usesPot || r.ingredients.some((i) => i.prep === 'cooked');
 }
 
 /** Returns the recipe whose ingredient set exactly equals `contents` (order independent). */
@@ -125,12 +165,38 @@ export function canChop(item: ItemState | null | undefined): boolean {
     (item.ingredient === 'lettuce' ||
       item.ingredient === 'tomato' ||
       item.ingredient === 'meat' ||
-      item.ingredient === 'cheese')
+      item.ingredient === 'cheese' ||
+      item.ingredient === 'dough')
   );
 }
 
+/**
+ * Ingredients that cook on a bare stove:
+ * - meat:chopped  -> meat:cooked  (burger patty)
+ * - meat:raw      -> steak:cooked (grilled steak)
+ * - dough:chopped -> dough:cooked (pizza base)
+ */
 export function canCook(item: ItemState | null | undefined): boolean {
-  return !!item && item.kind === 'ingredient' && item.ingredient === 'meat' && item.prep === 'chopped';
+  if (!item || item.kind !== 'ingredient') return false;
+  if (item.ingredient === 'meat') return item.prep === 'chopped' || item.prep === 'raw';
+  if (item.ingredient === 'dough') return item.prep === 'chopped';
+  return false;
+}
+
+/** The ingredient a stove produces from `item` once cooking completes (pure). */
+export function cookResult(item: IngredientItem): IngredientItem {
+  if (item.ingredient === 'meat' && item.prep === 'raw') return { kind: 'ingredient', ingredient: 'steak', prep: 'cooked' };
+  return { kind: 'ingredient', ingredient: item.ingredient, prep: 'cooked' };
+}
+
+/** Cooked stove items that keep burning while left on a stove. */
+export function isCookedStoveItem(item: ItemState | null | undefined): boolean {
+  return (
+    !!item &&
+    item.kind === 'ingredient' &&
+    item.prep === 'cooked' &&
+    (item.ingredient === 'meat' || item.ingredient === 'steak' || item.ingredient === 'dough')
+  );
 }
 
 // ---------------------------------------------------------------------------

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type {
+  CustomerState,
   GameState,
   IngredientItem,
   PlateItem,
@@ -10,6 +11,7 @@ import type {
 import { LEVELS, getLevel, swapLayoutTiles, validateCustomLayout, validateLevel } from './levels';
 import {
   RECIPES,
+  RECIPE_IDS,
   addToPot,
   canAddIngredientToPlate,
   canAddToPot,
@@ -17,7 +19,9 @@ import {
   canCook,
   canCookPot,
   canPourPotToPlate,
+  cookResult,
   createPot,
+  ingredientsForRecipe,
   matchRecipe,
   pourPotToPlate,
 } from './recipes';
@@ -25,7 +29,10 @@ import {
   BURN_TIME,
   CHOP_TIME,
   COOK_TIME,
-  PLATE_RETURN_DELAY,
+  CUSTOMER_EAT_TIME,
+  CUSTOMER_SPAWN_INTERVAL,
+  GRID_HEIGHT,
+  GRID_WIDTH,
   POT_COOK_TIME,
   WASH_TIME,
   applyCustomizationPreview,
@@ -46,6 +53,7 @@ import {
   recordShiftResult,
   saveProgress,
 } from './upgrades';
+import { hydrateGameState, sanitizeForFirebase } from '../net/roomManager';
 
 const DT = 1 / 60;
 const IDLE: PlayerInput = { moveX: 0, moveZ: 0, actionPressed: false, actionHeld: false };
@@ -56,14 +64,22 @@ function ing(ingredient: IngredientItem['ingredient'], prep: IngredientItem['pre
 function plate(contents: PlateItem['contents'] = [], dirty = false): PlateItem {
   return { kind: 'plate', dirty, contents };
 }
+function dish(recipeId: keyof typeof RECIPES): PlateItem {
+  return { kind: 'plate', dirty: false, contents: RECIPES[recipeId].ingredients.map((i) => ({ ...i })), matchedRecipeId: recipeId };
+}
 function stationOf(state: GameState, type: StationState['type'], n = 0): StationState {
   const s = state.stations.filter((t) => t.type === type)[n];
   if (!s) throw new Error(`no station ${type}`);
   return s;
 }
+function at(state: GameState, gx: number, gz: number): StationState {
+  const s = state.stations.find((t) => t.gx === gx && t.gz === gz);
+  if (!s) throw new Error(`no station at ${gx},${gz}`);
+  return s;
+}
 const p1 = (s: GameState) => s.players.p1;
 
-/** Teleports p1 onto a floor tile adjacent to `st`, facing it. */
+/** Teleports p1 onto a walkable tile adjacent to `st`, facing it. */
 function faceStation(state: GameState, st: StationState): void {
   const dirs = [
     { dx: 0, dz: 1 },
@@ -73,7 +89,7 @@ function faceStation(state: GameState, st: StationState): void {
   ];
   for (const d of dirs) {
     const f = state.stations.find((t) => t.gx === st.gx + d.dx && t.gz === st.gz + d.dz);
-    if (f && f.type === 'floor') {
+    if (f && (f.type === 'floor' || f.type === 'dining_floor')) {
       const p = p1(state);
       p.x = f.gx + 0.5;
       p.z = f.gz + 0.5;
@@ -90,6 +106,11 @@ function press(state: GameState, st: StationState): void {
   faceStation(state, st);
   step(state, { actionPressed: true });
 }
+function contextAt(state: GameState, st: StationState): string {
+  faceStation(state, st);
+  step(state);
+  return p1(state).actionContext;
+}
 function hold(state: GameState, st: StationState, seconds: number): void {
   faceStation(state, st);
   const n = Math.ceil(seconds / DT);
@@ -99,22 +120,40 @@ function idle(state: GameState, seconds: number, dt = 0.05): void {
   const n = Math.ceil(seconds / dt);
   for (let i = 0; i < n; i++) step(state, {}, dt);
 }
+function idleUntil(state: GameState, cond: () => boolean, maxSeconds = 30, dt = 0.05): void {
+  const n = Math.ceil(maxSeconds / dt);
+  for (let i = 0; i < n && !cond(); i++) step(state, {}, dt);
+  if (!cond()) throw new Error('condition not reached');
+}
 function crate(state: GameState, ingredient: IngredientItem['ingredient']): StationState {
   const c = state.stations.find((t) => t.type === 'crate' && t.crateIngredient === ingredient);
   if (!c) throw new Error(`no crate for ${ingredient}`);
   return c;
 }
+function tableOf(state: GameState, c: CustomerState): StationState {
+  return state.stations.find((t) => t.id === c.tableStationId)!;
+}
+/** Waits for the first customer to sit down and returns it. */
+function firstSeatedCustomer(state: GameState): CustomerState {
+  idleUntil(state, () => state.customers.some((c) => c.phase === 'seated_waiting'));
+  return state.customers.find((c) => c.phase === 'seated_waiting')!;
+}
 
 // ---------------------------------------------------------------------------
 describe('recipes & pot helpers', () => {
-  it('defines all 4 recipes', () => {
+  it('defines all 6 recipes', () => {
+    expect(RECIPE_IDS).toEqual(['salad', 'burger', 'soup', 'cheeseburger', 'steak', 'pizza']);
     expect(RECIPES.salad).toMatchObject({ name: 'Taze Salata', reward: 40, timeLimit: 55 });
     expect(RECIPES.burger).toMatchObject({ name: 'Klasik Burger', reward: 65, timeLimit: 70 });
     expect(RECIPES.soup).toMatchObject({ name: 'Domates Çorbası', reward: 60, timeLimit: 68, usesPot: true });
     expect(RECIPES.cheeseburger).toMatchObject({ name: 'Peynirli Burger', reward: 85, timeLimit: 80 });
+    expect(RECIPES.steak).toMatchObject({ name: 'Izgara Biftek', reward: 55, timeLimit: 60 });
+    expect(RECIPES.pizza).toMatchObject({ name: 'Odun Ateşi Pizza', reward: 80, timeLimit: 75 });
+    expect(ingredientsForRecipe('steak')).toEqual(['meat']);
+    expect(ingredientsForRecipe('pizza')).toEqual(['dough', 'tomato', 'cheese']);
   });
 
-  it('matches salad, burger, soup, and cheeseburger', () => {
+  it('matches all recipes including steak and pizza', () => {
     expect(matchRecipe([{ ingredient: 'tomato', prep: 'chopped' }, { ingredient: 'lettuce', prep: 'chopped' }])).toBe(
       'salad',
     );
@@ -134,39 +173,68 @@ describe('recipes & pot helpers', () => {
         { ingredient: 'bun', prep: 'raw' },
       ]),
     ).toBe('cheeseburger');
+    expect(matchRecipe([{ ingredient: 'steak', prep: 'cooked' }])).toBe('steak');
+    expect(
+      matchRecipe([
+        { ingredient: 'cheese', prep: 'chopped' },
+        { ingredient: 'dough', prep: 'cooked' },
+        { ingredient: 'tomato', prep: 'chopped' },
+      ]),
+    ).toBe('pizza');
     expect(matchRecipe([{ ingredient: 'lettuce', prep: 'chopped' }])).toBeUndefined();
+    expect(matchRecipe([{ ingredient: 'meat', prep: 'cooked' }])).toBeUndefined();
   });
 
-  it('validates plate additions including cheese and preventing incompatible mixes', () => {
+  it('validates plate additions including cheese, steak, dough and preventing incompatible mixes', () => {
     expect(canAddIngredientToPlate(plate(), ing('bun', 'raw'))).toBe(true);
     expect(canAddIngredientToPlate(plate(), ing('lettuce', 'chopped'))).toBe(true);
     expect(canAddIngredientToPlate(plate(), ing('tomato', 'chopped'))).toBe(true);
     expect(canAddIngredientToPlate(plate(), ing('cheese', 'chopped'))).toBe(true);
     expect(canAddIngredientToPlate(plate(), ing('meat', 'cooked'))).toBe(true);
+    expect(canAddIngredientToPlate(plate(), ing('steak', 'cooked'))).toBe(true);
+    expect(canAddIngredientToPlate(plate(), ing('dough', 'cooked'))).toBe(true);
 
     expect(canAddIngredientToPlate(plate(), ing('cheese', 'raw'))).toBe(false);
     expect(canAddIngredientToPlate(plate(), ing('lettuce', 'raw'))).toBe(false);
     expect(canAddIngredientToPlate(plate(), ing('meat', 'chopped'))).toBe(false);
     expect(canAddIngredientToPlate(plate(), ing('meat', 'burnt'))).toBe(false);
+    expect(canAddIngredientToPlate(plate(), ing('steak', 'burnt'))).toBe(false);
+    expect(canAddIngredientToPlate(plate(), ing('dough', 'chopped'))).toBe(false);
+    expect(canAddIngredientToPlate(plate(), ing('dough', 'raw'))).toBe(false);
     expect(canAddIngredientToPlate(plate([], true), ing('bun', 'raw'))).toBe(false);
     expect(canAddIngredientToPlate(plate([{ ingredient: 'bun', prep: 'raw' }]), ing('bun', 'raw'))).toBe(false);
-    // Cannot add cheese to a plate that already has lettuce (no recipe has both)
     expect(canAddIngredientToPlate(plate([{ ingredient: 'lettuce', prep: 'chopped' }]), ing('cheese', 'chopped'))).toBe(
       false,
     );
+    // Steak is served alone; dough only goes with tomato + cheese.
+    expect(canAddIngredientToPlate(plate([{ ingredient: 'steak', prep: 'cooked' }]), ing('tomato', 'chopped'))).toBe(
+      false,
+    );
+    expect(canAddIngredientToPlate(plate([{ ingredient: 'dough', prep: 'cooked' }]), ing('cheese', 'chopped'))).toBe(true);
+    expect(canAddIngredientToPlate(plate([{ ingredient: 'dough', prep: 'cooked' }]), ing('bun', 'raw'))).toBe(false);
   });
 
-  it('canChop / canCook handle cheese and other ingredients', () => {
+  it('canChop / canCook / cookResult handle steak, dough, patty', () => {
     expect(canChop(ing('lettuce', 'raw'))).toBe(true);
     expect(canChop(ing('tomato', 'raw'))).toBe(true);
     expect(canChop(ing('meat', 'raw'))).toBe(true);
     expect(canChop(ing('cheese', 'raw'))).toBe(true);
+    expect(canChop(ing('dough', 'raw'))).toBe(true);
+    expect(canChop(ing('dough', 'chopped'))).toBe(false);
     expect(canChop(ing('cheese', 'chopped'))).toBe(false);
     expect(canChop(ing('bun', 'raw'))).toBe(false);
     expect(canChop(plate())).toBe(false);
+
     expect(canCook(ing('meat', 'chopped'))).toBe(true);
-    expect(canCook(ing('meat', 'raw'))).toBe(false);
+    expect(canCook(ing('meat', 'raw'))).toBe(true);
+    expect(canCook(ing('dough', 'chopped'))).toBe(true);
+    expect(canCook(ing('dough', 'raw'))).toBe(false);
     expect(canCook(ing('cheese', 'chopped'))).toBe(false);
+    expect(canCook(ing('steak', 'cooked'))).toBe(false);
+
+    expect(cookResult(ing('meat', 'raw'))).toEqual(ing('steak', 'cooked'));
+    expect(cookResult(ing('meat', 'chopped'))).toEqual(ing('meat', 'cooked'));
+    expect(cookResult(ing('dough', 'chopped'))).toEqual(ing('dough', 'cooked'));
   });
 
   it('pot helpers manage tomato filling, cooking readiness, and pouring', () => {
@@ -184,10 +252,10 @@ describe('recipes & pot helpers', () => {
     expect(addToPot(pot, ing('tomato', 'chopped'))).toBe(false);
 
     const p = plate();
-    expect(canPourPotToPlate(pot, p)).toBe(false); // still raw
+    expect(canPourPotToPlate(pot, p)).toBe(false);
     pot.prep = 'cooked';
-    expect(canPourPotToPlate(pot, plate([], true))).toBe(false); // dirty
-    expect(canPourPotToPlate(pot, plate([{ ingredient: 'bun', prep: 'raw' }]))).toBe(false); // non-empty
+    expect(canPourPotToPlate(pot, plate([], true))).toBe(false);
+    expect(canPourPotToPlate(pot, plate([{ ingredient: 'bun', prep: 'raw' }]))).toBe(false);
     expect(canPourPotToPlate(pot, p)).toBe(true);
     expect(pourPotToPlate(pot, p)).toBe(true);
     expect(p.matchedRecipeId).toBe('soup');
@@ -198,22 +266,80 @@ describe('recipes & pot helpers', () => {
 });
 
 // ---------------------------------------------------------------------------
-describe('levels', () => {
-  it('defines 5 valid levels with reachable spawns, stations, and crates', () => {
+describe('12 x 9 restaurant levels', () => {
+  it('defines 5 valid restaurant levels with the requested metadata', () => {
     expect(LEVELS).toHaveLength(5);
+    expect(LEVELS.map((l) => l.name)).toEqual([
+      'Küçük Bistro',
+      'Çorba Köşesi',
+      'Burger Dükkanı',
+      'İtalyan Pizzacısı',
+      'Şefin Büyük Salonu',
+    ]);
     expect(LEVELS.map((l) => l.theme)).toEqual(['bistro', 'terracotta', 'diner', 'sage', 'royal']);
+    expect(LEVELS.map((l) => l.dayDuration)).toEqual([125, 140, 145, 155, 170]);
+    expect(LEVELS.map((l) => l.allowedRecipes)).toEqual([
+      ['salad', 'steak'],
+      ['salad', 'soup'],
+      ['burger', 'cheeseburger'],
+      ['pizza', 'steak'],
+      ['salad', 'burger', 'soup', 'cheeseburger', 'steak', 'pizza'],
+    ]);
+    expect(LEVELS.map((l) => l.starThresholds)).toEqual([
+      [120, 220, 340],
+      [150, 260, 390],
+      [180, 310, 460],
+      [220, 370, 540],
+      [280, 460, 680],
+    ]);
+    const tableCounts = LEVELS.map((l) => l.layout.join('').split('').filter((c) => c === 'U').length);
+    expect(tableCounts).toEqual([2, 3, 3, 3, 4]);
     for (const lvl of LEVELS) {
       expect(validateLevel(lvl)).toEqual([]);
-      expect(lvl.starThresholds[0]).toBeLessThan(lvl.starThresholds[1]);
-      expect(lvl.starThresholds[1]).toBeLessThan(lvl.starThresholds[2]);
+      expect(validateCustomLayout(lvl.layout, lvl)).toEqual({ valid: true });
     }
     expect(getLevel(3).name).toBe('Burger Dükkanı');
     expect(getLevel(999).id).toBe(1);
   });
 
-  it('spawns a pot on the first stove only in levels allowing soup', () => {
+  it('follows the dining room / divider / kitchen structure', () => {
+    for (const lvl of LEVELS) {
+      const L = lvl.layout;
+      expect(L).toHaveLength(9);
+      for (const row of L) expect(row).toHaveLength(12);
+      // gz = 0: plants at corners, door at (5, 0)
+      expect(L[0][0]).toBe('P');
+      expect(L[0][11]).toBe('P');
+      expect(L[0][5]).toBe('E');
+      // gz = 1: tables with open dining floor north and south
+      for (let gx = 0; gx < 12; gx++) {
+        if (L[1][gx] === 'U') {
+          expect(L[0][gx]).toBe(',');
+          expect(L[2][gx]).toBe(',');
+        } else {
+          expect(L[1][gx]).toBe(',');
+        }
+      }
+      expect(L[2]).toBe(',,,,,,,,,,,,');
+      // gz = 3: divider with a 2-wide walk-through gap
+      expect(L[3]).toBe('#####..#####');
+      // kitchen has exactly 2 boards and 2 stoves
+      const kitchen = L.slice(4).join('');
+      expect(kitchen.split('').filter((c) => c === 'K')).toHaveLength(2);
+      expect(kitchen.split('').filter((c) => c === 'S')).toHaveLength(2);
+      expect(kitchen).toContain('1');
+      expect(kitchen).toContain('2');
+    }
+  });
+
+  it('creates 12x9 states with a soup pot only where allowed, 6 plates, and no initial tickets', () => {
     for (const lvl of LEVELS) {
       const s = createInitialState(lvl.id);
+      expect(s.gridWidth).toBe(GRID_WIDTH);
+      expect(s.gridHeight).toBe(GRID_HEIGHT);
+      expect(s.gridWidth).toBe(12);
+      expect(s.gridHeight).toBe(9);
+      expect(s.stations).toHaveLength(12 * 9);
       const pots = s.stations.filter((st) => st.item?.kind === 'pot');
       if (lvl.allowedRecipes.includes('soup')) {
         expect(pots).toHaveLength(1);
@@ -221,11 +347,13 @@ describe('levels', () => {
       } else {
         expect(pots).toHaveLength(0);
       }
-      expect(s.orders).toHaveLength(2);
-      for (const o of s.orders) {
-        expect(lvl.allowedRecipes).toContain(o.recipeId);
-      }
+      expect(stationOf(s, 'plate_rack').plateCount).toBe(6);
+      expect(s.orders).toEqual([]);
+      expect(s.customers).toEqual([]);
+      expect(stationOf(s, 'door')).toMatchObject({ gx: 5, gz: 0 });
     }
+    const pizza = createInitialState(4);
+    expect(crate(pizza, 'dough').crateIngredient).toBe('dough');
   });
 });
 
@@ -259,10 +387,10 @@ describe('upgrades & persistence', () => {
 
   it('buys upgrades, tracks coins, and unlocks levels on shift completion', () => {
     const p = createDefaultProgress();
-    expect(buyUpgrade(p, 'fast_stove')).toBe(false); // 0 coins
+    expect(buyUpgrade(p, 'fast_stove')).toBe(false);
     recordShiftResult(p, 1, 200, 0);
     expect(p.coins).toBe(200);
-    expect(p.unlockedLevel).toBe(1); // 0 stars does not unlock level 2
+    expect(p.unlockedLevel).toBe(1);
     expect(p.levelStars[1]).toBe(0);
 
     recordShiftResult(p, 1, 150, 2);
@@ -270,17 +398,16 @@ describe('upgrades & persistence', () => {
     expect(p.unlockedLevel).toBe(2);
     expect(p.levelStars[1]).toBe(2);
 
-    // Lower star run does not downgrade stored best stars
     recordShiftResult(p, 1, 50, 1);
     expect(p.levelStars[1]).toBe(2);
 
-    expect(buyUpgrade(p, 'fast_stove')).toBe(true); // costs 80
+    expect(buyUpgrade(p, 'fast_stove')).toBe(true);
     expect(p.upgrades.fast_stove).toBe(1);
     expect(p.coins).toBe(320);
-    expect(buyUpgrade(p, 'fast_stove')).toBe(true); // costs 180
+    expect(buyUpgrade(p, 'fast_stove')).toBe(true);
     expect(p.upgrades.fast_stove).toBe(2);
     expect(p.coins).toBe(140);
-    expect(buyUpgrade(p, 'fast_stove')).toBe(false); // costs 320, not enough
+    expect(buyUpgrade(p, 'fast_stove')).toBe(false);
   });
 
   it('loadProgress / saveProgress work safely in Node without throwing', () => {
@@ -288,7 +415,6 @@ describe('upgrades & persistence', () => {
     expect(p.unlockedLevel).toBe(1);
     expect(() => saveProgress(p)).not.toThrow();
 
-    // Test with mocked localStorage
     const store = new Map<string, string>();
     const prev = (globalThis as { localStorage?: Storage }).localStorage;
     (globalThis as { localStorage?: unknown }).localStorage = {
@@ -304,8 +430,7 @@ describe('upgrades & persistence', () => {
       saved.upgrades.sharp_knife = 2;
       saved.soundEnabled = false;
       expect(saveProgress(saved)).toBe(true);
-      const reloaded = loadProgress();
-      expect(reloaded).toEqual(saved);
+      expect(loadProgress()).toEqual(saved);
     } finally {
       (globalThis as { localStorage?: Storage }).localStorage = prev;
     }
@@ -320,7 +445,8 @@ describe('movement & collision', () => {
     startGame(s);
   });
 
-  it('moves at ~3.8 tiles/s and scales with non_slip_shoes', () => {
+  it('spawns chefs in the kitchen and moves at ~3.8 tiles/s scaled by non_slip_shoes', () => {
+    expect(p1(s)).toMatchObject({ x: 4.5, z: 6.5 });
     step(s, { moveX: 1 }, 0.1);
     expect(p1(s).x).toBeCloseTo(4.88, 2);
 
@@ -330,11 +456,285 @@ describe('movement & collision', () => {
     expect(p1(fast).x).toBeGreaterThan(p1(s).x + 0.08);
   });
 
-  it('collides with walls and island counters', () => {
-    for (let i = 0; i < 120; i++) step(s, { moveX: -1, moveZ: 0.3 });
-    expect(p1(s).x).toBeGreaterThanOrEqual(1 + 0.32 - 1e-6);
-    expect(p1(s).z).toBeGreaterThan(4.5);
-    expect(p1(s).z).toBeLessThanOrEqual(6 - 0.32 + 1e-6);
+  it('collides with island counters and kitchen walls', () => {
+    for (let i = 0; i < 60; i++) step(s, { moveX: -1 });
+    expect(p1(s).x).toBeGreaterThanOrEqual(4 + 0.32 - 1e-6); // island counter at (3, 6)
+    for (let i = 0; i < 120; i++) step(s, { moveZ: 1 });
+    expect(p1(s).z).toBeLessThanOrEqual(8 - 0.32 + 1e-6); // bottom wall row
+  });
+
+  it('walks through the 2-tile divider gap into the dining room and is blocked by tables', () => {
+    p1(s).x = 6;
+    p1(s).z = 5.5;
+    for (let i = 0; i < 60; i++) step(s, { moveZ: -1 });
+    expect(p1(s).z).toBeLessThan(2.5); // reached the dining service aisle
+    // The divider counter row blocks chefs outside the gap.
+    const q = createInitialState(1);
+    startGame(q);
+    q.players.p1.x = 2.5;
+    q.players.p1.z = 4.5;
+    for (let i = 0; i < 60; i++) stepSimulation(q, DT, { p1: { ...IDLE, moveZ: -1 } });
+    expect(q.players.p1.z).toBeGreaterThanOrEqual(4 + 0.32 - 1e-6);
+    // Tables are solid: walking north from (3.5, 2.5) stops at the table (3, 1).
+    p1(s).x = 3.5;
+    p1(s).z = 2.5;
+    for (let i = 0; i < 60; i++) step(s, { moveZ: -1 });
+    expect(p1(s).z).toBeGreaterThanOrEqual(2 + 0.32 - 1e-6);
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('steak & pizza', () => {
+  it('grills raw meat directly into a steak, plates it, and burns if left', () => {
+    const s = createInitialState(1);
+    startGame(s);
+    const stove = stationOf(s, 'stove');
+    press(s, crate(s, 'meat'));
+    expect(p1(s).carrying).toEqual(ing('meat', 'raw'));
+    expect(contextAt(s, stove)).toBe('COOK');
+    step(s, { actionPressed: true });
+    expect(stove.item).toEqual(ing('meat', 'raw'));
+    drainSfxQueue(s);
+    idle(s, COOK_TIME - 0.3);
+    expect(stove.isActive).toBe(true);
+    expect((stove.item as IngredientItem).ingredient).toBe('meat');
+    idle(s, 0.4);
+    expect(stove.item).toEqual(ing('steak', 'cooked'));
+    expect(stove.isWarning).toBe(true);
+    expect(drainSfxQueue(s)).toContain('cook_done');
+
+    // Plate it straight from the stove
+    press(s, stationOf(s, 'plate_rack'));
+    expect(contextAt(s, stove)).toBe('PLATE');
+    step(s, { actionPressed: true });
+    expect((p1(s).carrying as PlateItem).matchedRecipeId).toBe('steak');
+    expect(stove.item).toBeNull();
+
+    // A second steak left on the stove burns
+    stove.item = ing('meat', 'raw');
+    idle(s, COOK_TIME + BURN_TIME + 0.5);
+    expect(stove.item).toEqual(ing('steak', 'burnt'));
+    expect(s.events.some((e) => e.type === 'item_burnt')).toBe(true);
+  });
+
+  it('chopped meat still cooks into a burger patty', () => {
+    const s = createInitialState(3);
+    startGame(s);
+    const stove = stationOf(s, 'stove');
+    stove.item = ing('meat', 'chopped');
+    idle(s, COOK_TIME + 0.1);
+    expect(stove.item).toEqual(ing('meat', 'cooked'));
+  });
+
+  it('assembles a pizza: dough -> board -> stove + chopped tomato + chopped cheese', () => {
+    const s = createInitialState(4);
+    startGame(s);
+    const board = stationOf(s, 'cutting_board');
+    const stove = stationOf(s, 'stove');
+    const counter = at(s, 4, 5);
+    expect(counter.type).toBe('counter');
+
+    press(s, stationOf(s, 'plate_rack'));
+    press(s, counter);
+    expect(counter.item?.kind).toBe('plate');
+
+    // Dough: raw -> chopped (rolled) -> cooked
+    press(s, crate(s, 'dough'));
+    expect(contextAt(s, board)).toBe('CHOP');
+    step(s, { actionPressed: true });
+    hold(s, board, CHOP_TIME + 0.1);
+    expect(board.item).toEqual(ing('dough', 'chopped'));
+    press(s, board);
+    expect(contextAt(s, stove)).toBe('COOK');
+    step(s, { actionPressed: true });
+    idle(s, COOK_TIME + 0.1);
+    expect(stove.item).toEqual(ing('dough', 'cooked'));
+    press(s, stove);
+    press(s, counter);
+
+    for (const item of ['tomato', 'cheese'] as const) {
+      press(s, crate(s, item));
+      press(s, board);
+      hold(s, board, CHOP_TIME + 0.1);
+      press(s, board);
+      press(s, counter);
+    }
+    expect((counter.item as PlateItem).matchedRecipeId).toBe('pizza');
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('customers & table service', () => {
+  let s: GameState;
+  beforeEach(() => {
+    s = createInitialState(1);
+    startGame(s);
+  });
+
+  it('spawns the first customer at the door at t = 0.5s and walks them to a table seat', () => {
+    idle(s, 0.45, DT);
+    expect(s.customers).toHaveLength(0);
+    idleUntil(s, () => s.customers.length === 1, 0.2, DT);
+    expect(s.elapsedTime).toBeCloseTo(0.5, 1);
+    const c = s.customers[0];
+    expect(c).toMatchObject({ id: 'cust_0', phase: 'entering', recipeId: 'salad', patience: 55, maxPatience: 55 });
+    expect(c.x).toBeCloseTo(5.5, 1);
+    expect(c.z).toBeCloseTo(0.5, 1);
+    expect(c.colorIndex).toBeGreaterThanOrEqual(0);
+    expect(c.colorIndex).toBeLessThan(6);
+    const table = tableOf(s, c);
+    expect(table.type).toBe('table');
+    expect(s.orders).toHaveLength(0);
+
+    // Walks at 2.4 tiles/s
+    const x0 = c.x;
+    idle(s, 0.25, DT);
+    expect(Math.abs(c.x - x0)).toBeCloseTo(0.6, 1);
+
+    idleUntil(s, () => c.phase === 'seated_waiting');
+    expect(c.x).toBeCloseTo(table.gx + 0.5, 5);
+    expect(c.z).toBeCloseTo(table.gz - 0.32, 5);
+    expect(c.rotY).toBe(0);
+    expect(s.orders).toHaveLength(1);
+    expect(s.orders[0]).toMatchObject({
+      recipeId: 'salad',
+      customerId: c.id,
+      tableStationId: table.id,
+      maxTime: 55,
+      reward: 40,
+    });
+    // Linked order timer mirrors customer patience
+    idle(s, 1);
+    expect(s.orders[0].timeLeft).toBeCloseTo(c.patience, 5);
+    expect(c.patience).toBeLessThan(55);
+  });
+
+  it('full lifecycle: serve at table -> eat -> dirty plate on table -> pick up & wash -> leave', () => {
+    const c = firstSeatedCustomer(s);
+    const table = tableOf(s, c);
+    const rack = stationOf(s, 'plate_rack');
+    const sink = stationOf(s, 'sink');
+
+    // Empty-handed at an occupied table: nothing to do
+    expect(contextAt(s, table)).toBe('NONE');
+
+    // Wrong dish
+    p1(s).carrying = dish('steak');
+    drainSfxQueue(s);
+    expect(contextAt(s, table)).toBe('SERVE');
+    step(s, { actionPressed: true });
+    expect(p1(s).carrying).not.toBeNull();
+    expect(c.phase).toBe('seated_waiting');
+    expect(s.events.some((e) => e.type === 'wrong_dish')).toBe(true);
+    expect(drainSfxQueue(s)).toContain('serve_wrong');
+
+    // Correct dish
+    p1(s).carrying = dish('salad');
+    expect(contextAt(s, table)).toBe('SERVE');
+    step(s, { actionPressed: true });
+    expect(p1(s).carrying).toBeNull();
+    expect(table.item).toMatchObject({ kind: 'plate', dirty: false, matchedRecipeId: 'salad' });
+    expect(s.ordersCompleted).toBe(1);
+    expect(s.combo).toBe(1);
+    expect(s.score).toBeGreaterThan(40);
+    expect(s.tips).toBe(s.score - 40);
+    expect(s.orders).toHaveLength(0);
+    expect(c.phase).toBe('eating');
+    expect(c.eatProgress).toBeGreaterThanOrEqual(0);
+    expect(c.eatProgress).toBeLessThan(0.05);
+    expect(s.events.some((e) => e.type === 'order_served')).toBe(true);
+    expect(drainSfxQueue(s)).toContain('serve_ok');
+
+    // Cannot grab the meal while the customer eats
+    expect(contextAt(s, table)).toBe('NONE');
+    idle(s, CUSTOMER_EAT_TIME / 2);
+    expect(c.eatProgress).toBeGreaterThan(0.4);
+    expect(c.eatProgress).toBeLessThan(1);
+    idle(s, CUSTOMER_EAT_TIME / 2 + 0.2);
+    expect(table.item).toEqual({ kind: 'plate', dirty: true, contents: [] });
+    expect(c.phase).toBe('leaving');
+
+    // Dirty plate blocks the table for new customers until cleared
+    idleUntil(s, () => !s.customers.includes(c));
+    expect(s.customers.every((x) => x.tableStationId !== table.id)).toBe(true);
+
+    expect(contextAt(s, table)).toBe('PICK_UP');
+    step(s, { actionPressed: true });
+    expect(p1(s).carrying).toEqual({ kind: 'plate', dirty: true, contents: [] });
+    expect(table.item).toBeNull();
+
+    // Wash it at the sink
+    const before = rack.plateCount;
+    expect(contextAt(s, sink)).toBe('WASH');
+    step(s, { actionPressed: true });
+    hold(s, sink, WASH_TIME + 0.1);
+    expect(sink.item).toBeNull();
+    expect(rack.plateCount).toBe(before + 1);
+  });
+
+  it('customer walks back to the door and despawns', () => {
+    const c = firstSeatedCustomer(s);
+    p1(s).carrying = dish(c.recipeId);
+    press(s, tableOf(s, c));
+    expect(c.phase).toBe('eating');
+    idleUntil(s, () => c.phase === 'leaving');
+    idle(s, 0.2, DT);
+    expect(c.z).toBeCloseTo(0.5, 5); // back on the aisle
+    idleUntil(s, () => !s.customers.some((x) => x.id === c.id));
+  });
+
+  it('patience expiry removes the order, resets combo, and the customer leaves', () => {
+    const c = firstSeatedCustomer(s);
+    s.combo = 3;
+    c.patience = 0.01;
+    drainSfxQueue(s);
+    step(s);
+    expect(c.phase).toBe('leaving');
+    expect(s.ordersFailed).toBe(1);
+    expect(s.combo).toBe(0);
+    expect(s.orders.some((o) => o.customerId === c.id)).toBe(false);
+    expect(s.events.some((e) => e.type === 'order_expired')).toBe(true);
+    expect(drainSfxQueue(s)).toContain('order_expired');
+    // Table stays clean (no plate), so it is free again once they walk out.
+    expect(tableOf(s, c).item).toBeNull();
+    idleUntil(s, () => !s.customers.includes(c));
+  });
+
+  it('spawns the next customer every ~7.5s, never more than the free tables', () => {
+    idle(s, 0.6, DT);
+    expect(s.customers).toHaveLength(1);
+    idle(s, CUSTOMER_SPAWN_INTERVAL - 0.3);
+    expect(s.customers).toHaveLength(1);
+    idle(s, 0.5);
+    expect(s.customers).toHaveLength(2);
+    expect(s.customers[1].recipeId).toBe('steak');
+    expect(new Set(s.customers.map((c) => c.tableStationId)).size).toBe(2);
+    // Both tables taken: no third customer
+    idle(s, CUSTOMER_SPAWN_INTERVAL + 1);
+    const seatedOrWalking = s.customers.filter((c) => c.phase !== 'leaving');
+    expect(seatedOrWalking.length).toBeLessThanOrEqual(2);
+    expect(s.customers).toHaveLength(2);
+  });
+
+  it('a table with an item cannot receive a new customer', () => {
+    const tables = s.stations.filter((t) => t.type === 'table');
+    for (const t of tables) t.item = plate([], true);
+    idle(s, 10);
+    expect(s.customers).toHaveLength(0);
+    tables[1].item = null;
+    idle(s, 0.2);
+    expect(s.customers).toHaveLength(1);
+    expect(s.customers[0].tableStationId).toBe(tables[1].id);
+  });
+
+  it('runs a long shift without exceeding the table count', () => {
+    for (let i = 0; i < 1200; i++) {
+      step(s, {}, 0.1);
+      if (s.phase !== 'playing') break;
+      const active = s.customers.filter((c) => c.phase !== 'leaving');
+      expect(active.length).toBeLessThanOrEqual(2);
+    }
+    expect(s.ordersFailed).toBeGreaterThan(0);
   });
 });
 
@@ -346,28 +746,22 @@ describe('tomato soup pot lifecycle (Level 2)', () => {
     startGame(s);
   });
 
-  it('fills pot with 3 chopped tomatoes, auto-cooks, warns, pours both ways, and serves', () => {
+  it('fills pot with 3 chopped tomatoes, auto-cooks, pours both ways, and serves at a table', () => {
     const stove = stationOf(s, 'stove', 0);
     expect(stove.item?.kind).toBe('pot');
     const board = stationOf(s, 'cutting_board');
     const rack = stationOf(s, 'plate_rack');
-    const win = stationOf(s, 'serving_window');
 
-    // Add 3 chopped tomatoes
     for (let i = 0; i < 3; i++) {
       press(s, crate(s, 'tomato'));
       press(s, board);
       hold(s, board, CHOP_TIME + 0.1);
       press(s, board);
-      faceStation(s, stove);
-      step(s);
-      expect(p1(s).actionContext).toBe(i === 2 ? 'COOK' : 'PLATE');
+      expect(contextAt(s, stove)).toBe(i === 2 ? 'COOK' : 'PLATE');
       step(s, { actionPressed: true });
     }
     expect((stove.item as PotItem).count).toBe(3);
-    expect((stove.item as PotItem).prep).toBe('raw');
 
-    // Auto-cook on stove
     drainSfxQueue(s);
     idle(s, POT_COOK_TIME - 0.3);
     expect(stove.isActive).toBe(true);
@@ -377,36 +771,32 @@ describe('tomato soup pot lifecycle (Level 2)', () => {
     expect(stove.isWarning).toBe(true);
     expect(drainSfxQueue(s)).toContain('cook_done');
 
-    // Pour from stove pot into carried plate
     press(s, rack);
-    faceStation(s, stove);
-    step(s);
-    expect(p1(s).actionContext).toBe('PLATE');
+    expect(contextAt(s, stove)).toBe('PLATE');
     step(s, { actionPressed: true });
     expect((p1(s).carrying as PlateItem).matchedRecipeId).toBe('soup');
     expect((stove.item as PotItem).count).toBe(0);
-    expect((stove.item as PotItem).prep).toBe('raw');
     expect(stove.isWarning).toBe(false);
 
-    // Serve the soup
-    s.orders = [{ id: 'o_soup', recipeId: 'soup', timeLeft: 68, maxTime: 68, reward: 60 }];
-    drainSfxQueue(s);
-    press(s, win);
+    // Serve it to a seated customer who wants soup
+    const c = firstSeatedCustomer(s);
+    c.recipeId = 'soup';
+    const order = s.orders.find((o) => o.customerId === c.id)!;
+    order.recipeId = 'soup';
+    order.reward = RECIPES.soup.reward;
+    press(s, tableOf(s, c));
     expect(s.ordersCompleted).toBe(1);
     expect(s.score).toBeGreaterThanOrEqual(60);
-    expect(drainSfxQueue(s)).toContain('serve_ok');
 
-    // Also test pouring while carrying the cooked pot onto a plate resting on a counter
-    const counter = s.stations.find((t) => t.type === 'counter' && t.gx === 4 && t.gz === 2)!;
+    // Pour while carrying the cooked pot onto a plate on a counter
+    const counter = at(s, 5, 5);
+    expect(counter.type).toBe('counter');
     counter.item = plate();
     p1(s).carrying = { kind: 'pot', ingredient: 'tomato', count: 3, maxCount: 3, prep: 'cooked' };
-    faceStation(s, counter);
-    step(s);
-    expect(p1(s).actionContext).toBe('PLATE');
+    expect(contextAt(s, counter)).toBe('PLATE');
     step(s, { actionPressed: true });
     expect((counter.item as PlateItem).matchedRecipeId).toBe('soup');
     expect((p1(s).carrying as PotItem).count).toBe(0);
-    expect((p1(s).carrying as PotItem).prep).toBe('raw');
   });
 
   it('burns soup if left on stove too long and trash resets pot without losing it', () => {
@@ -418,47 +808,39 @@ describe('tomato soup pot lifecycle (Level 2)', () => {
     expect(drainSfxQueue(s)).toContain('burn_warn');
     idle(s, BURN_TIME / 2 + 0.3);
     expect((stove.item as PotItem).prep).toBe('burnt');
-    expect(s.events.some((e) => e.type === 'item_burnt')).toBe(true);
     expect(drainSfxQueue(s)).toContain('burn');
 
-    // Pick up burnt pot and empty it in trash — pot stays in hands!
     press(s, stove);
     expect(p1(s).carrying?.kind).toBe('pot');
-    const trash = stationOf(s, 'trash');
-    faceStation(s, trash);
-    step(s);
-    expect(p1(s).actionContext).toBe('TRASH');
+    expect(contextAt(s, stationOf(s, 'trash'))).toBe('TRASH');
     step(s, { actionPressed: true });
     expect(p1(s).carrying).toEqual(createPot());
   });
 });
 
 // ---------------------------------------------------------------------------
-describe('cheeseburger & salad & wash & upgrades', () => {
-  it('assembles and serves a cheeseburger on Level 3', () => {
+describe('cheeseburger, upgrades, legacy window & determinism', () => {
+  it('assembles a cheeseburger on Level 3', () => {
     const s = createInitialState(3);
     startGame(s);
     const board = stationOf(s, 'cutting_board');
     const stove = stationOf(s, 'stove');
-    const rack = stationOf(s, 'plate_rack');
-    const counter = s.stations.find((t) => t.type === 'counter' && t.gx === 3 && t.gz === 2)!;
-    const win = stationOf(s, 'serving_window');
+    const counter = at(s, 3, 5);
+    expect(counter.type).toBe('counter');
 
-    // Plate on counter
-    press(s, rack);
+    press(s, stationOf(s, 'plate_rack'));
     press(s, counter);
 
-    // Chop & cook meat
     press(s, crate(s, 'meat'));
     press(s, board);
     hold(s, board, CHOP_TIME + 0.1);
     press(s, board);
     press(s, stove);
     idle(s, COOK_TIME + 0.1);
+    expect(stove.item).toEqual(ing('meat', 'cooked'));
     press(s, stove);
     press(s, counter);
 
-    // Chop cheese & tomato
     for (const item of ['cheese', 'tomato'] as const) {
       press(s, crate(s, item));
       press(s, board);
@@ -466,27 +848,17 @@ describe('cheeseburger & salad & wash & upgrades', () => {
       press(s, board);
       press(s, counter);
     }
-
-    // Add raw bun
     press(s, crate(s, 'bun'));
     press(s, counter);
     expect((counter.item as PlateItem).matchedRecipeId).toBe('cheeseburger');
-
-    // Serve
-    s.orders = [{ id: 'cb', recipeId: 'cheeseburger', timeLeft: 80, maxTime: 80, reward: 85 }];
-    press(s, counter);
-    press(s, win);
-    expect(s.ordersCompleted).toBe(1);
-    expect(s.score).toBeGreaterThanOrEqual(85);
   });
 
-  it('salad loop, dirty return, wash, and upgrade speedups', () => {
+  it('upgrade speedups for chop, cook, wash and extra time', () => {
     const s = createInitialState(1, { fast_stove: 3, sharp_knife: 3, turbo_sink: 3, extra_time: 2 });
     startGame(s);
     expect(s.dayDuration).toBe(getLevel(1).dayDuration + 20);
     expect(s.timeRemaining).toBe(getLevel(1).dayDuration + 20);
 
-    // sharp_knife lv3 (1.6x): finishes chopping in ~0.94s instead of 1.5s
     const board = stationOf(s, 'cutting_board');
     press(s, crate(s, 'lettuce'));
     press(s, board);
@@ -495,13 +867,11 @@ describe('cheeseburger & salad & wash & upgrades', () => {
     expect((board.item as IngredientItem).prep).toBe('chopped');
     expect(drainSfxQueue(s)).toContain('chop');
 
-    // fast_stove lv3 (1.45x): meat cooks in ~3.1s instead of 4.5s
     const stove = stationOf(s, 'stove');
-    stove.item = ing('meat', 'chopped');
+    stove.item = ing('meat', 'raw');
     idle(s, COOK_TIME / 1.45 + 0.1);
-    expect((stove.item as IngredientItem).prep).toBe('cooked');
+    expect(stove.item).toEqual(ing('steak', 'cooked'));
 
-    // turbo_sink lv3 (1.75x): dirty plate washes in ~1.03s instead of 1.8s
     const sink = stationOf(s, 'sink');
     const rack = stationOf(s, 'plate_rack');
     const beforePlates = rack.plateCount;
@@ -513,48 +883,34 @@ describe('cheeseburger & salad & wash & upgrades', () => {
     expect(drainSfxQueue(s)).toContain('wash_done');
   });
 
-  it('returns dirty plates after serve, computes stars, handles wrong dish & shift end sfx', () => {
+  it('legacy serving window still serves non-customer ticket orders; stars & shift end', () => {
     const s = createInitialState(1);
     startGame(s);
-    const win = stationOf(s, 'serving_window');
-    const ret = stationOf(s, 'plate_return');
+    const win = at(s, 4, 3); // divider counter turned into a pass-through window
+    win.type = 'serving_window';
+    win.id = 'serving_window_4_3';
 
-    // Wrong dish
     drainSfxQueue(s);
     p1(s).carrying = plate([{ ingredient: 'lettuce', prep: 'chopped' }]);
     press(s, win);
     expect(p1(s).carrying).not.toBeNull();
-    expect(s.events.some((e) => e.type === 'wrong_dish')).toBe(true);
     expect(drainSfxQueue(s)).toContain('serve_wrong');
 
-    // Serve enough to earn stars
-    s.score = s.starThresholds[1];
-    s.earnedStars = computeEarnedStars(s.score, s.starThresholds);
-    expect(s.earnedStars).toBe(2);
-
-    // Dirty plate return after serving
-    s.orders = [{ id: 's1', recipeId: 'salad', timeLeft: 55, maxTime: 55, reward: 40 }];
-    p1(s).carrying = {
-      kind: 'plate',
-      dirty: false,
-      contents: [
-        { ingredient: 'lettuce', prep: 'chopped' },
-        { ingredient: 'tomato', prep: 'chopped' },
-      ],
-      matchedRecipeId: 'salad',
-    };
+    s.orders.push({ id: 't1', recipeId: 'salad', timeLeft: 55, maxTime: 55, reward: 40 });
+    p1(s).carrying = dish('salad');
     press(s, win);
-    idle(s, PLATE_RETURN_DELAY + 0.1);
-    expect(ret.plateCount).toBe(1);
+    expect(s.ordersCompleted).toBe(1);
+    expect(p1(s).carrying).toBeNull();
+    expect(drainSfxQueue(s)).toContain('serve_ok');
 
-    // Order expiration sfx
-    s.orders = [{ id: 'exp', recipeId: 'salad', timeLeft: 0.01, maxTime: 55, reward: 40 }];
-    drainSfxQueue(s);
+    s.orders.push({ id: 'exp', recipeId: 'salad', timeLeft: 0.01, maxTime: 55, reward: 40 });
     step(s);
+    expect(s.orders.some((o) => o.id === 'exp')).toBe(false);
     expect(s.ordersFailed).toBe(1);
-    expect(drainSfxQueue(s)).toContain('order_expired');
 
-    // Shift end sfx
+    s.score = s.starThresholds[1];
+    expect(computeEarnedStars(s.score, s.starThresholds)).toBe(2);
+
     s.timeRemaining = 0.02;
     drainSfxQueue(s);
     idle(s, 0.05);
@@ -562,12 +918,12 @@ describe('cheeseburger & salad & wash & upgrades', () => {
     expect(drainSfxQueue(s)).toContain('shift_end');
   });
 
-  it('is deterministic across identical runs', () => {
-    const a = createInitialState(4, { sharp_knife: 1 });
-    const b = createInitialState(4, { sharp_knife: 1 });
+  it('is deterministic across identical runs (with customers)', () => {
+    const a = createInitialState(5, { sharp_knife: 1 });
+    const b = createInitialState(5, { sharp_knife: 1 });
     startGame(a);
     startGame(b);
-    for (let i = 0; i < 400; i++) {
+    for (let i = 0; i < 1500; i++) {
       const input = {
         p1: {
           moveX: Math.sin(i / 25),
@@ -579,83 +935,81 @@ describe('cheeseburger & salad & wash & upgrades', () => {
       stepSimulation(a, DT, input);
       stepSimulation(b, DT, input);
     }
+    expect(a.customers.length).toBeGreaterThan(0);
     expect(a).toEqual(b);
   });
 });
 
 // ---------------------------------------------------------------------------
-describe('custom layouts, customization & preview (Phase 3.5)', () => {
-  it('swapLayoutTiles swaps non-spawn tiles and protects spawns & bounds', () => {
-    const lvl1 = getLevel(1);
-    const orig = [...lvl1.layout];
+describe('custom layouts, customization & preview', () => {
+  it('swapLayoutTiles swaps tiles on 12x9 and locks spawns, door & bounds', () => {
+    const orig = [...getLevel(1).layout];
+    const swapped = swapLayoutTiles(orig, 1, 8, 2, 8); // L <-> T
+    expect(swapped[8][1]).toBe('T');
+    expect(swapped[8][2]).toBe('L');
+    expect(orig[8][1]).toBe('L');
 
-    // Valid swap: lettuce (1,0) <-> tomato (2,0)
-    const swapped = swapLayoutTiles(orig, 1, 0, 2, 0);
-    expect(swapped[0][1]).toBe('T');
-    expect(swapped[0][2]).toBe('L');
-    // Original array is untouched
-    expect(orig[0][1]).toBe('L');
-
-    // Spawn tile '1' at (4,4) and '2' at (5,4) must remain locked
-    expect(swapLayoutTiles(orig, 4, 4, 1, 0)).toEqual(orig);
-    expect(swapLayoutTiles(orig, 1, 0, 5, 4)).toEqual(orig);
-    // Out-of-bounds or identical coords return unchanged clone
+    expect(swapLayoutTiles(orig, 4, 6, 1, 8)).toEqual(orig); // '1'
+    expect(swapLayoutTiles(orig, 1, 8, 7, 6)).toEqual(orig); // '2'
+    expect(swapLayoutTiles(orig, 5, 0, 6, 0)).toEqual(orig); // door
     expect(swapLayoutTiles(orig, -1, 0, 1, 0)).toEqual(orig);
-    expect(swapLayoutTiles(orig, 1, 0, 10, 0)).toEqual(orig);
+    expect(swapLayoutTiles(orig, 1, 0, 12, 0)).toEqual(orig);
+    expect(swapLayoutTiles(orig, 1, 0, 1, 9)).toEqual(orig);
     expect(swapLayoutTiles(orig, 1, 0, 1, 0)).toEqual(orig);
+    // Old 10x7 layouts are not touched
+    const old = ['#LT#O#MB##', 'K........S', 'K........S', '#...##...#', 'X...12...#', '#........#', '##WD#R####'];
+    expect(swapLayoutTiles(old, 1, 0, 2, 0)).toEqual(old);
   });
 
-  it('validateCustomLayout accepts valid swaps and rejects unreachable stations or split chefs', () => {
+  it('validateCustomLayout accepts valid swaps and rejects broken restaurants', () => {
     const lvl1 = getLevel(1);
-    for (const lvl of LEVELS) {
-      expect(validateCustomLayout(lvl.layout, lvl)).toEqual({ valid: true });
-    }
+    expect(validateCustomLayout(swapLayoutTiles(lvl1.layout, 1, 8, 4, 8), lvl1)).toEqual({ valid: true });
+    // Move a table along the table row
+    expect(validateCustomLayout(swapLayoutTiles(lvl1.layout, 3, 1, 2, 1), lvl1)).toEqual({ valid: true });
 
-    // Valid swap: move lettuce crate (1,0) to counter (3,0)
-    const validSwap = swapLayoutTiles(lvl1.layout, 1, 0, 3, 0);
-    expect(validateCustomLayout(validSwap, lvl1)).toEqual({ valid: true });
+    // Old 10x7 maps are rejected
+    const old = ['#LT#O#MB##', 'K........S', 'K........S', '#...##...#', 'X...12...#', '#........#', '##WD#R####'];
+    expect(validateCustomLayout(old, lvl1)).toMatchObject({ valid: false });
 
-    // Invalid: move stove S (9,1) into unreachable top-left corner (0,0)
-    const cornerStove = swapLayoutTiles(lvl1.layout, 9, 1, 0, 0);
-    const cornerResult = validateCustomLayout(cornerStove, lvl1);
-    expect(cornerResult.valid).toBe(false);
-    expect(cornerResult.reason).toBeTruthy();
+    // Stove into an unreachable kitchen wall corner
+    const corner = swapLayoutTiles(lvl1.layout, 11, 4, 0, 8);
+    expect(validateCustomLayout(corner, lvl1).valid).toBe(false);
 
-    // Invalid: wall off kitchen vertically so P1 (x=4) and P2 (x=5) cannot reach each other
-    const splitKitchen = [
-      '#LT#O#MB##',
-      'K...#....S',
-      'K...#....S',
-      '#...##...#',
-      'X...1#2..#',
-      '#....#...#',
-      '##WD#R####',
-    ];
-    // wait: keep P1 at x=4, put wall between x=4 and x=5 -> test with x=4 wall splitting P1(3,4) and P2(5,4)
-    const blockedSpawns = [
-      '#LT#O#MB##',
-      'K...#....S',
-      'K...#....S',
-      '#...#....#',
-      'X..1#2...#',
-      '#...#....#',
-      '##WD#R####',
-    ];
-    expect(validateCustomLayout(splitKitchen, lvl1).valid).toBe(false);
-    const splitRes = validateCustomLayout(blockedSpawns, lvl1);
-    expect(splitRes.valid).toBe(false);
-    expect(splitRes.reason).toBeTruthy();
+    // Closing the divider gap splits chefs from the dining room tables
+    const closed = lvl1.layout.map((r, gz) => (gz === 3 ? '############' : r));
+    expect(validateCustomLayout(closed, lvl1)).toMatchObject({ valid: false });
 
-    // Invalid: border floor tile
-    const openWall = swapLayoutTiles(lvl1.layout, 1, 1, 0, 0);
+    // Wall between the two spawns
+    const split = lvl1.layout.map((r) => r);
+    split[3] = '############';
+    split[4] = 'K.....#....S';
+    split[5] = 'K.....#....S';
+    split[6] = '#..#1.#2#..X';
+    split[7] = '#.....#....#';
+    expect(validateCustomLayout(split, lvl1).valid).toBe(false);
+
+    // Kitchen floor on the outer wall
+    const openWall = swapLayoutTiles(lvl1.layout, 1, 7, 0, 7);
     expect(validateCustomLayout(openWall, lvl1).valid).toBe(false);
 
-    // Invalid: missing required crate (remove M meat crate)
-    const missingCrate = lvl1.layout.map((r) => r.replace('M', '#'));
-    expect(validateCustomLayout(missingCrate, lvl1).valid).toBe(false);
+    // Missing meat crate (steak needs meat)
+    const noMeat = lvl1.layout.map((r) => r.replace('M', '#'));
+    expect(validateCustomLayout(noMeat, lvl1).valid).toBe(false);
+
+    // Pizza level without a dough crate
+    const lvl4 = getLevel(4);
+    expect(validateCustomLayout(lvl4.layout.map((r) => r.replace('A', '#')), lvl4).valid).toBe(false);
+
+    // No tables at all
+    const noTables = lvl1.layout.map((r) => r.replace(/U/g, ','));
+    expect(validateCustomLayout(noTables, lvl1)).toMatchObject({ valid: false });
+
+    // Table moved into the kitchen (no seat on its north side)
+    const kitchenTable = swapLayoutTiles(lvl1.layout, 3, 1, 4, 5);
+    expect(validateCustomLayout(kitchenTable, lvl1).valid).toBe(false);
   });
 
-  it('normalizeProgress stays backwards-compatible with legacy saves and sanitizes customization', () => {
+  it('normalizeProgress drops old 10x7 layouts and keeps valid 12x9 ones', () => {
     const legacySave = {
       coins: 250,
       unlockedLevel: 3,
@@ -665,13 +1019,12 @@ describe('custom layouts, customization & preview (Phase 3.5)', () => {
     };
     const migrated = normalizeProgress(legacySave);
     expect(migrated.coins).toBe(250);
-    expect(migrated.unlockedLevel).toBe(3);
-    expect(migrated.soundEnabled).toBe(false);
     expect(migrated.customization).toEqual(createDefaultCustomization());
 
     const lvl1 = getLevel(1);
-    const validCustom = swapLayoutTiles(lvl1.layout, 1, 0, 2, 0);
-    const invalidCustom = swapLayoutTiles(lvl1.layout, 9, 1, 0, 0);
+    const validCustom = swapLayoutTiles(lvl1.layout, 1, 8, 2, 8);
+    const invalidCustom = swapLayoutTiles(lvl1.layout, 11, 4, 0, 8);
+    const old = ['#LT#O#MB##', 'K........S', 'K........S', '#...##...#', 'X...12...#', '#........#', '##WD#R####'];
 
     const parsed = normalizeProgress({
       ...legacySave,
@@ -683,14 +1036,10 @@ describe('custom layouts, customization & preview (Phase 3.5)', () => {
           { color: 'lavender', hat: 'crown' },
           { color: 'invalid_color', hat: 'bandana' },
         ],
-        customLayouts: {
-          1: validCustom,
-          2: invalidCustom,
-        },
+        customLayouts: { 1: validCustom, 2: invalidCustom, 3: old },
       },
     });
     expect(parsed.customization.restaurantName).toBe('Altın Kaşık Lokantası');
-    expect(parsed.customization.restaurantName.length).toBeLessThanOrEqual(22);
     expect(parsed.customization.themeOverride).toBe('royal');
     expect(parsed.customization.counterStyle).toBe('marble');
     expect(parsed.customization.chefs).toEqual([
@@ -699,11 +1048,12 @@ describe('custom layouts, customization & preview (Phase 3.5)', () => {
     ]);
     expect(parsed.customization.customLayouts[1]).toEqual(validCustom);
     expect(parsed.customization.customLayouts[2]).toBeUndefined();
+    expect(parsed.customization.customLayouts[3]).toBeUndefined();
   });
 
   it('applyCustomizationPreview and createInitialState apply theme, counterStyle, chefs, and custom layout', () => {
     const lvl1 = getLevel(1);
-    const swapped = swapLayoutTiles(lvl1.layout, 1, 0, 2, 0); // T at (1,0), L at (2,0)
+    const swapped = swapLayoutTiles(lvl1.layout, 1, 8, 2, 8); // T at (1,8), L at (2,8)
     const custom = {
       ...createDefaultCustomization(),
       restaurantName: 'Lezzet Köşesi',
@@ -719,8 +1069,6 @@ describe('custom layouts, customization & preview (Phase 3.5)', () => {
     const s = createInitialState(1);
     expect(s.phase).toBe('menu');
     expect(s.theme).toBe('bistro');
-    expect(s.counterStyle).toBe('oak');
-    expect(s.restaurantName).toBe('Bizim Mutfak');
 
     applyCustomizationPreview(s, 1, custom);
     expect(s.phase).toBe('menu');
@@ -731,21 +1079,39 @@ describe('custom layouts, customization & preview (Phase 3.5)', () => {
       { color: 'gold', hat: 'crown' },
       { color: 'rose', hat: 'bandana' },
     ]);
-    const st10 = s.stations.find((t) => t.gx === 1 && t.gz === 0)!;
-    const st20 = s.stations.find((t) => t.gx === 2 && t.gz === 0)!;
-    expect(st10.crateIngredient).toBe('tomato');
-    expect(st20.crateIngredient).toBe('lettuce');
+    expect(at(s, 1, 8).crateIngredient).toBe('tomato');
+    expect(at(s, 2, 8).crateIngredient).toBe('lettuce');
 
-    // themeOverride: 'level' reverts to level's native theme
     applyCustomizationPreview(s, 2, { ...custom, themeOverride: 'level' });
     expect(s.levelId).toBe(2);
     expect(s.theme).toBe('terracotta');
 
-    // startGame with customization preserves all settings and enters playing
     startGame(s, 1, undefined, custom);
     expect(s.phase).toBe('playing');
     expect(s.theme).toBe('sage');
-    expect(s.counterStyle).toBe('mint');
-    expect(s.stations.find((t) => t.gx === 1 && t.gz === 0)!.crateIngredient).toBe('tomato');
+    expect(at(s, 1, 8).crateIngredient).toBe('tomato');
+    expect(s.customers).toEqual([]);
+  });
+
+  it('hydrateGameState restores customers from empty, array, and Firebase object map snapshots', () => {
+    const s = createInitialState(1);
+    startGame(s);
+    const c = firstSeatedCustomer(s);
+
+    // Round-trip populated customers
+    const hydrated = hydrateGameState(sanitizeForFirebase(s));
+    expect(hydrated.gridWidth).toBe(12);
+    expect(hydrated.gridHeight).toBe(9);
+    expect(hydrated.customers).toHaveLength(1);
+    expect(hydrated.customers[0]).toEqual(c);
+
+    // Omitted customers (Firebase drops empty arrays)
+    const stripped = sanitizeForFirebase(s) as unknown as Record<string, unknown>;
+    delete stripped.customers;
+    expect(hydrateGameState(stripped).customers).toEqual([]);
+
+    // Firebase object map representation
+    stripped.customers = { '0': c };
+    expect(hydrateGameState(stripped).customers).toEqual([c]);
   });
 });

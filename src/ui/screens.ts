@@ -1,4 +1,4 @@
-import type {
+﻿import type {
   ChefColorId,
   ChefHatStyle,
   CoopLobbyState,
@@ -57,6 +57,18 @@ export const RECIPE_VIEWS: Record<RecipeId, RecipeView> = {
       { icon: ing('meat', 'cooked'), label: 'Köfte pişir' },
       { icon: ing('cheese', 'chopped'), label: 'Peynir doğra' },
       { icon: ing('tomato', 'chopped'), label: 'Domates doğra' },
+    ],
+  },
+  steak: {
+    name: 'Izgara Biftek',
+    steps: [{ icon: ing('steak', 'cooked'), label: 'Bifteği pişir' }],
+  },
+  pizza: {
+    name: 'Odun Ateşi Pizza',
+    steps: [
+      { icon: ing('dough', 'chopped'), label: 'Hamuru aç' },
+      { icon: ing('tomato', 'chopped'), label: 'Domates doğra' },
+      { icon: ing('cheese', 'chopped'), label: 'Peynir doğra' },
     ],
   },
 };
@@ -390,48 +402,58 @@ const RECIPE_GUIDES: RecipeGuide[] = [
     id: 'salad',
     reward: 40,
     flow: [
-      { icon: ing('lettuce', 'raw'), label: 'Marul' },
-      { icon: ing('tomato', 'raw'), label: 'Domates' },
-      { icon: ICONS.knife, label: 'Doğra' },
-      { icon: ICONS.plate, label: 'Tabakla' },
-      { icon: ICONS.bell, label: 'Servis' },
+      { icon: ing('lettuce', 'chopped'), label: 'Marul' },
+      { icon: ing('tomato', 'chopped'), label: 'Domates' },
+      { icon: ICONS.plate, label: 'Tabak' },
     ],
   },
   {
-    id: 'burger',
-    reward: 65,
+    id: 'steak',
+    reward: 55,
     flow: [
-      { icon: ing('meat', 'raw'), label: 'Köfte' },
-      { icon: ICONS.flame, label: 'Pişir' },
-      { icon: ing('lettuce', 'chopped'), label: 'Doğra' },
-      { icon: ing('bun', 'raw'), label: 'Ekmek' },
-      { icon: ICONS.bell, label: 'Servis' },
+      { icon: ing('steak', 'raw'), label: 'Çiğ Et' },
+      { icon: ICONS.flame, label: 'Ocak' },
+      { icon: ICONS.plate, label: 'Tabak' },
     ],
   },
   {
     id: 'soup',
     reward: 60,
     flow: [
-      { icon: ing('tomato', 'chopped'), label: '3× Doğra' },
-      { icon: ICONS.pot, label: 'Tencere' },
-      { icon: ICONS.flame, label: 'Pişir' },
-      { icon: ICONS.plate, label: 'Kasele' },
-      { icon: ICONS.bell, label: 'Servis' },
+      { icon: ing('tomato', 'chopped'), label: '3× Domates' },
+      { icon: ICONS.pot, label: 'Tencere/Ocak' },
+      { icon: ICONS.plate, label: 'Tabak' },
+    ],
+  },
+  {
+    id: 'burger',
+    reward: 65,
+    flow: [
+      { icon: ing('bun', 'raw'), label: 'Ekmek' },
+      { icon: ing('meat', 'cooked'), label: 'Et→Ocak' },
+      { icon: ing('lettuce', 'chopped'), label: 'Marul' },
+    ],
+  },
+  {
+    id: 'pizza',
+    reward: 80,
+    flow: [
+      { icon: ing('dough', 'cooked'), label: 'Hamur→Aç→Ocak' },
+      { icon: ing('tomato', 'chopped'), label: 'Domates' },
+      { icon: ing('cheese', 'chopped'), label: 'Peynir' },
     ],
   },
   {
     id: 'cheeseburger',
     reward: 85,
     flow: [
-      { icon: ing('meat', 'cooked'), label: 'Köfte Pişir' },
+      { icon: ing('bun', 'raw'), label: 'Ekmek' },
+      { icon: ing('meat', 'cooked'), label: 'Köfte' },
       { icon: ing('cheese', 'chopped'), label: 'Peynir' },
       { icon: ing('tomato', 'chopped'), label: 'Domates' },
-      { icon: ing('bun', 'raw'), label: 'Ekmek' },
-      { icon: ICONS.bell, label: 'Servis' },
     ],
   },
 ];
-
 export function buildRecipeBookScreen(o: RecipeBookOptions): HTMLElement {
   const cards = RECIPE_GUIDES.map((g) => {
     const steps = g.flow
@@ -459,7 +481,8 @@ export function buildRecipeBookScreen(o: RecipeBookOptions): HTMLElement {
     <div class="rbook-grid">${cards}</div>
     <div class="rbook-tips">
       <div class="tip-pill"><i class="ico sm">${ICONS.warning}</i><span>Ocakta yanma uyarısı &rarr; hemen al, yanarsa</span><i class="ico sm">${ICONS.trash}</i><span>Çöp</span></div>
-      <div class="tip-pill"><i class="ico sm">${ICONS.dirtyPlate}</i><span>Kirli tabak &rarr;</span><i class="ico sm">${ICONS.water}</i><span>Lavaboda yıka</span></div>
+      <div class="tip-pill"><i class="ico sm">${ICONS.customer}</i><span>Yemeği doğrudan müşterinin masasına servis et</span></div>
+      <div class="tip-pill"><i class="ico sm">${ICONS.dirtyPlate}</i><span>Masadaki kirli tabağı al &rarr;</span><i class="ico sm">${ICONS.water}</i><span>Lavaboda yıka</span></div>
     </div>`,
   );
   on(root, '[data-act="close"]', () => o.onClose());
@@ -618,3 +641,4 @@ export function buildDesignerScreen(o: DesignerOptions): HTMLElement {
 
   return root;
 }
+

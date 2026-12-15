@@ -1,8 +1,8 @@
-export type IngredientType = 'lettuce' | 'tomato' | 'meat' | 'bun' | 'cheese';
+export type IngredientType = 'lettuce' | 'tomato' | 'meat' | 'bun' | 'cheese' | 'dough' | 'steak';
 
 export type PrepState = 'raw' | 'chopped' | 'cooked' | 'burnt';
 
-export type RecipeId = 'salad' | 'burger' | 'soup' | 'cheeseburger';
+export type RecipeId = 'salad' | 'burger' | 'soup' | 'cheeseburger' | 'steak' | 'pizza';
 
 export type UpgradeId =
   | 'fast_stove'
@@ -13,6 +13,7 @@ export type UpgradeId =
 
 export type StationType =
   | 'floor'
+  | 'dining_floor'
   | 'counter'
   | 'crate'
   | 'cutting_board'
@@ -21,7 +22,10 @@ export type StationType =
   | 'plate_rack'
   | 'plate_return'
   | 'serving_window'
-  | 'trash';
+  | 'trash'
+  | 'table'
+  | 'door'
+  | 'plant';
 
 export type ActionContext =
   | 'NONE'
@@ -96,6 +100,24 @@ export interface OrderState {
   timeLeft: number;
   maxTime: number;
   reward: number;
+  customerId?: string;
+  tableStationId?: string;
+}
+
+export type CustomerPhase = 'entering' | 'seated_waiting' | 'eating' | 'leaving';
+
+export interface CustomerState {
+  id: string;
+  colorIndex: number; // 0..5 jacket color
+  phase: CustomerPhase;
+  tableStationId: string;
+  x: number;
+  z: number;
+  rotY: number;
+  recipeId: RecipeId;
+  patience: number;
+  maxPatience: number;
+  eatProgress: number; // 0..1 while eating
 }
 
 export interface PendingPlateReturn {
@@ -217,6 +239,7 @@ export interface GameState {
   players: Record<string, PlayerState>;
   stations: StationState[];
   orders: OrderState[];
+  customers: CustomerState[];
   pendingPlateReturns: PendingPlateReturn[];
   events: GameEvent[];
   sfxQueue: SfxType[];

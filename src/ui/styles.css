@@ -959,3 +959,39 @@ html, body, #app {
   .hat-btn .ico { width: 22px; height: 22px; }
   .hat-btn { font-size: 10px; padding: 3px 4px; }
 }
+
+/* Phase 5A: customer thought bubbles + 3x2 recipe book */
+.cust-bubble {
+  position: absolute; left: 0; top: 0;
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  width: 46px; padding: 4px 4px 5px;
+  background: #fffdf7; border: 2.5px solid var(--espresso); border-radius: 14px;
+  box-shadow: 0 3px 0 rgba(58, 42, 29, 0.35);
+  pointer-events: none; will-change: transform;
+}
+.cust-bubble::after {
+  content: ''; position: absolute; left: 50%; bottom: -9px; width: 10px; height: 10px;
+  background: inherit; border: 2.5px solid var(--espresso); border-top: none; border-left: none;
+  transform: translateX(-50%) rotate(45deg) scale(.8); border-radius: 0 0 3px 0;
+}
+.cust-bubble.eating { background: #d9f7d3; }
+.cb-ico { position: relative; width: 32px; height: 32px; display: block; }
+.cb-check { position: absolute; right: -6px; bottom: -4px; width: 16px; height: 16px; }
+.cb-bar { width: 100%; height: 7px; background: #e4dac4; border: 2px solid var(--espresso); border-radius: 4px; overflow: hidden; box-sizing: border-box; }
+.cb-fill { height: 100%; width: 100%; }
+.cust-bubble.shake .cb-ico { animation: cbShake 0.35s infinite; }
+@keyframes cbShake { 0%,100% { transform: rotate(0); } 25% { transform: rotate(-9deg); } 75% { transform: rotate(9deg); } }
+.rbook-grid { grid-template-columns: repeat(3, 1fr); }
+.rbook-flow { gap: 2px; }
+.rbook-step { min-width: 0; }
+.rbook-name { font-size: clamp(12px, 2.2vh, 16px); }
+.rbook-lbl { font-size: 9px; }
+.rbook-ico { width: clamp(24px, 4.6vh, 34px); height: clamp(24px, 4.6vh, 34px); }
+@media (max-height: 460px) {
+  .cust-bubble { width: 38px; padding: 3px; }
+  .cb-ico { width: 26px; height: 26px; }
+  .rbook-lbl { font-size: 8px; }
+  .rbook-ico { width: 22px; height: 22px; }
+  .rbook-arr { font-size: 11px; }
+  .rbook-coin { font-size: 10px; padding: 1px 5px 1px 3px; }
+}

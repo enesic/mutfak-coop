@@ -12,6 +12,7 @@ import {
 import type {
   CoopLobbyState,
   CoopTransportMode,
+  CustomerState,
   GameState,
   ItemState,
   NetworkInputPacket,
@@ -151,8 +152,8 @@ export function hydrateGameState(raw: unknown): GameState {
   }));
 
   return {
-    gridWidth: s.gridWidth ?? 10,
-    gridHeight: s.gridHeight ?? 7,
+    gridWidth: s.gridWidth ?? 12,
+    gridHeight: s.gridHeight ?? 9,
     levelId: s.levelId ?? 1,
     levelName: s.levelName ?? '',
     restaurantName: s.restaurantName ?? 'Bizim Mutfak',
@@ -193,10 +194,41 @@ export function hydrateGameState(raw: unknown): GameState {
     players,
     stations,
     orders: Array.isArray(s.orders) ? s.orders : [],
+    customers: hydrateCustomers(s.customers),
     pendingPlateReturns: Array.isArray(s.pendingPlateReturns) ? s.pendingPlateReturns : [],
     events: Array.isArray(s.events) ? s.events : [],
     sfxQueue: Array.isArray(s.sfxQueue) ? s.sfxQueue : [],
   };
+}
+
+function hydrateCustomers(raw: unknown): CustomerState[] {
+  if (!raw || typeof raw !== 'object') return [];
+  const list = Array.isArray(raw) ? raw : Object.values(raw as Record<string, unknown>);
+  const out: CustomerState[] = [];
+  for (const entry of list) {
+    if (!entry || typeof entry !== 'object') continue;
+    const c = entry as Partial<CustomerState>;
+    if (typeof c.id !== 'string' || typeof c.tableStationId !== 'string') continue;
+    const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+    const phase =
+      c.phase === 'entering' || c.phase === 'seated_waiting' || c.phase === 'eating' || c.phase === 'leaving'
+        ? c.phase
+        : 'entering';
+    out.push({
+      id: c.id,
+      colorIndex: num(c.colorIndex, 0),
+      phase,
+      tableStationId: c.tableStationId,
+      x: num(c.x, 0),
+      z: num(c.z, 0),
+      rotY: num(c.rotY, 0),
+      recipeId: c.recipeId ?? 'salad',
+      patience: num(c.patience, 0),
+      maxPatience: num(c.maxPatience, 1),
+      eatProgress: num(c.eatProgress, 0),
+    });
+  }
+  return out;
 }
 
 function generateRoomCode(): string {

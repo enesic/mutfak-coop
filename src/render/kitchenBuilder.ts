@@ -497,6 +497,291 @@ function buildTrashStation(group: THREE.Group, assets: RenderAssets): number {
   return 0.84;
 }
 
+function buildTableStation(
+  group: THREE.Group,
+  assets: RenderAssets,
+  palette: ThemePalette
+): number {
+  // 4 sturdy wooden dining table legs
+  const legOffsets: [number, number][] = [
+    [-0.34, -0.34],
+    [0.34, -0.34],
+    [-0.34, 0.34],
+    [0.34, 0.34],
+  ];
+  for (const [lx, lz] of legOffsets) {
+    const leg = new THREE.Mesh(assets.unitBox, assets.tableWood);
+    leg.scale.set(0.085, 0.7, 0.085);
+    leg.position.set(lx, 0.35, lz);
+    group.add(leg);
+  }
+
+  // Under-table wooden apron & tabletop slab
+  const apron = new THREE.Mesh(assets.unitBox, assets.tableWood);
+  apron.scale.set(0.76, 0.075, 0.76);
+  apron.position.y = 0.67;
+  group.add(apron);
+
+  const topSlab = new THREE.Mesh(assets.unitBox, assets.tableWood);
+  topSlab.scale.set(0.88, 0.06, 0.88);
+  topSlab.position.y = 0.73;
+  group.add(topSlab);
+
+  // Crisp white draped tablecloth (top at y = 0.774)
+  const clothTop = new THREE.Mesh(assets.unitBox, assets.tableClothWhite);
+  clothTop.scale.set(0.9, 0.014, 0.9);
+  clothTop.position.y = 0.767;
+  group.add(clothTop);
+
+  // Soft overhanging tablecloth skirts on all 4 edges
+  const skirtFB: [number, number][] = [
+    [0, -0.445],
+    [0, 0.445],
+  ];
+  for (const [sx, sz] of skirtFB) {
+    const skirt = new THREE.Mesh(assets.unitBox, assets.tableClothWhite);
+    skirt.scale.set(0.9, 0.13, 0.02);
+    skirt.position.set(sx, 0.705, sz);
+    group.add(skirt);
+  }
+  const skirtLR: [number, number][] = [
+    [-0.445, 0],
+    [0.445, 0],
+  ];
+  for (const [sx, sz] of skirtLR) {
+    const skirt = new THREE.Mesh(assets.unitBox, assets.tableClothWhite);
+    skirt.scale.set(0.02, 0.13, 0.9);
+    skirt.position.set(sx, 0.705, sz);
+    group.add(skirt);
+  }
+
+  // Theme-accented tablecloth runner (top at y = 0.78)
+  const runnerTop = new THREE.Mesh(assets.unitBox, palette.awningPrimary);
+  runnerTop.scale.set(0.36, 0.01, 0.915);
+  runnerTop.position.y = 0.775;
+  group.add(runnerTop);
+
+  for (const rz of [-0.455, 0.455]) {
+    const flap = new THREE.Mesh(assets.unitBox, palette.awningPrimary);
+    flap.scale.set(0.36, 0.165, 0.022);
+    flap.position.set(0, 0.698, rz);
+    group.add(flap);
+  }
+
+  // 2 cute salt & pepper shakers tucked on the back-right corner (clear of plates)
+  const saltBody = new THREE.Mesh(assets.unitCylinder12, assets.saltWhite);
+  saltBody.scale.set(0.052, 0.088, 0.052);
+  saltBody.position.set(0.31, 0.824, -0.3);
+  group.add(saltBody);
+
+  const saltCap = new THREE.Mesh(assets.unitCylinder12, assets.steel);
+  saltCap.scale.set(0.044, 0.02, 0.044);
+  saltCap.position.set(0.31, 0.875, -0.3);
+  group.add(saltCap);
+
+  const pepperBody = new THREE.Mesh(assets.unitCylinder12, assets.pepperDark);
+  pepperBody.scale.set(0.052, 0.088, 0.052);
+  pepperBody.position.set(0.36, 0.824, -0.21);
+  group.add(pepperBody);
+
+  const pepperCap = new THREE.Mesh(assets.unitCylinder12, assets.steel);
+  pepperCap.scale.set(0.044, 0.02, 0.044);
+  pepperCap.position.set(0.36, 0.875, -0.21);
+  group.add(pepperCap);
+
+  // Wooden dining chair on the NORTH side aligned with customer seat (local z = -0.80, backrest facing north)
+  const chairZ = -0.8;
+  const chairLegs: [number, number][] = [
+    [-0.16, chairZ - 0.15],
+    [0.16, chairZ - 0.15],
+    [-0.16, chairZ + 0.15],
+    [0.16, chairZ + 0.15],
+  ];
+  for (const [cx, cz] of chairLegs) {
+    const leg = new THREE.Mesh(assets.unitBox, assets.chairWood);
+    leg.scale.set(0.062, 0.39, 0.062);
+    leg.position.set(cx, 0.195, cz);
+    group.add(leg);
+  }
+
+  const chairSeat = new THREE.Mesh(assets.unitBox, assets.chairWood);
+  chairSeat.scale.set(0.42, 0.05, 0.38);
+  chairSeat.position.set(0, 0.4, chairZ);
+  group.add(chairSeat);
+
+  const cushion = new THREE.Mesh(assets.unitBox, assets.chairCushion);
+  cushion.scale.set(0.35, 0.032, 0.32);
+  cushion.position.set(0, 0.436, chairZ + 0.01);
+  group.add(cushion);
+
+  // Backrest posts & slats on the north edge of the chair
+  const backZ = chairZ - 0.18;
+  for (const bx of [-0.16, 0.16]) {
+    const post = new THREE.Mesh(assets.unitBox, assets.chairWood);
+    post.scale.set(0.06, 0.48, 0.058);
+    post.position.set(bx, 0.65, backZ);
+    group.add(post);
+  }
+
+  const topSlat = new THREE.Mesh(assets.unitBox, assets.chairWood);
+  topSlat.scale.set(0.38, 0.095, 0.044);
+  topSlat.position.set(0, 0.81, backZ);
+  group.add(topSlat);
+
+  const midSlat = new THREE.Mesh(assets.unitBox, assets.chairWood);
+  midSlat.scale.set(0.34, 0.075, 0.04);
+  midSlat.position.set(0, 0.64, backZ);
+  group.add(midSlat);
+
+  return 0.78;
+}
+
+function buildDoorStation(
+  group: THREE.Group,
+  assets: RenderAssets,
+  palette: ThemePalette
+): number {
+  const frameZ = -0.42;
+
+  // Left & right wooden entrance doorframe posts
+  for (const px of [-0.45, 0.45]) {
+    const post = new THREE.Mesh(assets.unitBox, assets.doorFrameWood);
+    post.scale.set(0.11, 1.44, 0.14);
+    post.position.set(px, 0.72, frameZ);
+    group.add(post);
+  }
+
+  // Top header lintel beam
+  const lintel = new THREE.Mesh(assets.unitBox, assets.doorFrameWood);
+  lintel.scale.set(1.04, 0.14, 0.18);
+  lintel.position.set(0, 1.46, frameZ);
+  group.add(lintel);
+
+  // Swung-open decorative entrance door leaves with tiny brass handles
+  for (const side of [-1, 1]) {
+    const leaf = new THREE.Mesh(assets.unitBox, assets.doorPanelWood);
+    leaf.scale.set(0.05, 1.32, 0.24);
+    leaf.position.set(side * 0.39, 0.68, frameZ + 0.13);
+    leaf.rotation.y = side * 0.28;
+    group.add(leaf);
+
+    const knob = new THREE.Mesh(assets.unitSphere, assets.brassGold);
+    knob.scale.set(0.055, 0.055, 0.055);
+    knob.position.set(side * 0.34, 0.66, frameZ + 0.22);
+    group.add(knob);
+  }
+
+  // Subtle theme-accented top welcome sign trim
+  const signBoard = new THREE.Mesh(assets.unitBox, palette.awningPrimary);
+  signBoard.scale.set(0.76, 0.15, 0.055);
+  signBoard.position.set(0, 1.56, frameZ + 0.08);
+  group.add(signBoard);
+
+  const signTrimTop = new THREE.Mesh(assets.unitBox, assets.brassGold);
+  signTrimTop.scale.set(0.82, 0.03, 0.068);
+  signTrimTop.position.set(0, 1.64, frameZ + 0.08);
+  group.add(signTrimTop);
+
+  const signTrimBot = new THREE.Mesh(assets.unitBox, assets.brassGold);
+  signTrimBot.scale.set(0.82, 0.026, 0.068);
+  signTrimBot.position.set(0, 1.485, frameZ + 0.08);
+  group.add(signTrimBot);
+
+  // Welcome doormat flat on floor
+  const matBorder = new THREE.Mesh(assets.unitBox, assets.doormatBorder);
+  matBorder.scale.set(0.74, 0.018, 0.46);
+  matBorder.position.set(0, 0.01, -0.02);
+  group.add(matBorder);
+
+  const matCoir = new THREE.Mesh(assets.unitBox, assets.doormatCoir);
+  matCoir.scale.set(0.64, 0.022, 0.36);
+  matCoir.position.set(0, 0.012, -0.02);
+  group.add(matCoir);
+
+  const matStripe = new THREE.Mesh(assets.unitBox, assets.awningCream);
+  matStripe.scale.set(0.42, 0.025, 0.055);
+  matStripe.position.set(0, 0.013, -0.02);
+  group.add(matStripe);
+
+  return 0.04;
+}
+
+function buildPlantStation(group: THREE.Group, assets: RenderAssets): number {
+  // Low-poly terracotta pot
+  const potBody = new THREE.Mesh(assets.unitCylinder12, assets.terracotta);
+  potBody.scale.set(0.48, 0.34, 0.48);
+  potBody.position.y = 0.17;
+  group.add(potBody);
+
+  const potRim = new THREE.Mesh(assets.unitCylinder12, assets.terracottaRim);
+  potRim.scale.set(0.56, 0.09, 0.56);
+  potRim.position.y = 0.36;
+  group.add(potRim);
+
+  const soil = new THREE.Mesh(assets.unitCylinder12, assets.soilDark);
+  soil.scale.set(0.46, 0.03, 0.46);
+  soil.position.y = 0.398;
+  group.add(soil);
+
+  // Woody central stem
+  const stem = new THREE.Mesh(assets.unitBox, assets.woodDark);
+  stem.scale.set(0.075, 0.34, 0.075);
+  stem.position.y = 0.55;
+  group.add(stem);
+
+  // Tier 1: lush dark-green base foliage cubes/octahedrons
+  const tier1: [number, number, number, number][] = [
+    [-0.14, 0.56, 0.12, 0.35],
+    [0.15, 0.55, 0.11, -0.55],
+    [-0.13, 0.57, -0.13, 0.9],
+    [0.14, 0.56, -0.12, -0.25],
+  ];
+  for (let i = 0; i < tier1.length; i++) {
+    const [fx, fy, fz, ry] = tier1[i];
+    const leaf = new THREE.Mesh(
+      i % 2 === 0 ? assets.unitOctahedron : assets.unitBox,
+      i % 2 === 0 ? assets.foliageDark : assets.foliageMid
+    );
+    leaf.scale.set(0.28, 0.24, 0.28);
+    leaf.position.set(fx, fy, fz);
+    leaf.rotation.set(0.22, ry, 0.18);
+    group.add(leaf);
+  }
+
+  // Tier 2: main lush mid-green canopy
+  const midCore = new THREE.Mesh(assets.unitOctahedron, assets.foliageMid);
+  midCore.scale.set(0.5, 0.42, 0.5);
+  midCore.position.y = 0.76;
+  midCore.rotation.y = 0.4;
+  group.add(midCore);
+
+  const midPuffs: [number, number, number, number][] = [
+    [-0.15, 0.77, 0.04, 0.6],
+    [0.15, 0.78, -0.05, -0.4],
+    [0.02, 0.76, 0.16, 1.1],
+  ];
+  for (let i = 0; i < midPuffs.length; i++) {
+    const [px, py, pz, ry] = midPuffs[i];
+    const puff = new THREE.Mesh(
+      assets.unitOctahedron,
+      i === 1 ? assets.foliageLight : assets.foliageDark
+    );
+    puff.scale.set(0.26, 0.24, 0.26);
+    puff.position.set(px, py, pz);
+    puff.rotation.set(0.15, ry, -0.15);
+    group.add(puff);
+  }
+
+  // Tier 3: bright sunlit crown octahedron
+  const crown = new THREE.Mesh(assets.unitOctahedron, assets.foliageLight);
+  crown.scale.set(0.32, 0.28, 0.32);
+  crown.position.set(0, 0.98, 0);
+  crown.rotation.set(0.1, 0.75, 0.1);
+  group.add(crown);
+
+  return 0.9;
+}
+
 export function buildKitchen(
   state: GameState,
   assets: RenderAssets
@@ -506,40 +791,133 @@ export function buildKitchen(
   const palette = assets.getThemePalette(state.theme);
   const counterPalette = assets.getCounterPalette(state.counterStyle);
 
-  // Checkered floor using 2 InstancedMeshes (2 draw calls total!)
-  const totalTiles = gridWidth * gridHeight;
-  const lightCount = Math.ceil(totalTiles / 2);
-  const darkCount = Math.floor(totalTiles / 2);
+  // Classify each grid tile as Dining Room (warm oak parquet) vs Kitchen (checkered tiles)
+  const isDiningGrid = new Uint8Array(gridWidth * gridHeight);
+  for (const s of state.stations) {
+    if (
+      s.gx >= 0 &&
+      s.gx < gridWidth &&
+      s.gz >= 0 &&
+      s.gz < gridHeight &&
+      (s.type === 'dining_floor' ||
+        s.type === 'table' ||
+        s.type === 'door' ||
+        s.type === 'plant')
+    ) {
+      isDiningGrid[s.gz * gridWidth + s.gx] = 1;
+    }
+  }
 
-  const lightMesh = new THREE.InstancedMesh(
-    assets.floorTile,
-    palette.floorLight,
-    lightCount
-  );
-  const darkMesh = new THREE.InstancedMesh(
-    assets.floorTile,
-    palette.floorDark,
-    darkCount
-  );
+  let kitchenLightCount = 0;
+  let kitchenDarkCount = 0;
+  let diningLightCount = 0;
+  let diningDarkCount = 0;
 
-  const dummy = new THREE.Object3D();
-  let li = 0;
-  let di = 0;
   for (let gz = 0; gz < gridHeight; gz++) {
     for (let gx = 0; gx < gridWidth; gx++) {
-      dummy.position.set(gx + 0.5, -0.06, gz + 0.5);
-      dummy.updateMatrix();
-      if ((gx + gz) % 2 === 0) {
-        lightMesh.setMatrixAt(li++, dummy.matrix);
+      const isDining = isDiningGrid[gz * gridWidth + gx] === 1;
+      const even = (gx + gz) % 2 === 0;
+      if (isDining) {
+        if (even) diningLightCount += 2;
+        else diningDarkCount += 2;
       } else {
-        darkMesh.setMatrixAt(di++, dummy.matrix);
+        if (even) kitchenLightCount++;
+        else kitchenDarkCount++;
       }
     }
   }
-  lightMesh.instanceMatrix.needsUpdate = true;
-  darkMesh.instanceMatrix.needsUpdate = true;
-  root.add(lightMesh);
-  root.add(darkMesh);
+
+  const dummy = new THREE.Object3D();
+
+  // Checkered Kitchen Floor (2 draw calls total)
+  const lightMesh =
+    kitchenLightCount > 0
+      ? new THREE.InstancedMesh(assets.floorTile, palette.floorLight, kitchenLightCount)
+      : null;
+  const darkMesh =
+    kitchenDarkCount > 0
+      ? new THREE.InstancedMesh(assets.floorTile, palette.floorDark, kitchenDarkCount)
+      : null;
+
+  // Warm Oak Wooden Parquet Dining Room Floor (2 draw calls total!)
+  const diningLightMesh =
+    diningLightCount > 0
+      ? new THREE.InstancedMesh(
+          assets.diningPlank,
+          assets.diningFloorLight,
+          diningLightCount
+        )
+      : null;
+  const diningDarkMesh =
+    diningDarkCount > 0
+      ? new THREE.InstancedMesh(
+          assets.diningPlank,
+          assets.diningFloorDark,
+          diningDarkCount
+        )
+      : null;
+
+  let li = 0;
+  let di = 0;
+  let dli = 0;
+  let ddi = 0;
+
+  for (let gz = 0; gz < gridHeight; gz++) {
+    for (let gx = 0; gx < gridWidth; gx++) {
+      const isDining = isDiningGrid[gz * gridWidth + gx] === 1;
+      const even = (gx + gz) % 2 === 0;
+
+      if (isDining) {
+        if (even && diningLightMesh) {
+          // 2 horizontal warm oak planks per even parquet square
+          dummy.rotation.set(0, 0, 0);
+          dummy.position.set(gx + 0.5, -0.06, gz + 0.25);
+          dummy.updateMatrix();
+          diningLightMesh.setMatrixAt(dli++, dummy.matrix);
+
+          dummy.position.set(gx + 0.5, -0.06, gz + 0.75);
+          dummy.updateMatrix();
+          diningLightMesh.setMatrixAt(dli++, dummy.matrix);
+        } else if (!even && diningDarkMesh) {
+          // 2 vertical warm oak planks per odd parquet square
+          dummy.rotation.set(0, Math.PI * 0.5, 0);
+          dummy.position.set(gx + 0.25, -0.06, gz + 0.5);
+          dummy.updateMatrix();
+          diningDarkMesh.setMatrixAt(ddi++, dummy.matrix);
+
+          dummy.position.set(gx + 0.75, -0.06, gz + 0.5);
+          dummy.updateMatrix();
+          diningDarkMesh.setMatrixAt(ddi++, dummy.matrix);
+        }
+      } else {
+        dummy.rotation.set(0, 0, 0);
+        dummy.position.set(gx + 0.5, -0.06, gz + 0.5);
+        dummy.updateMatrix();
+        if (even && lightMesh) {
+          lightMesh.setMatrixAt(li++, dummy.matrix);
+        } else if (!even && darkMesh) {
+          darkMesh.setMatrixAt(di++, dummy.matrix);
+        }
+      }
+    }
+  }
+
+  if (lightMesh) {
+    lightMesh.instanceMatrix.needsUpdate = true;
+    root.add(lightMesh);
+  }
+  if (darkMesh) {
+    darkMesh.instanceMatrix.needsUpdate = true;
+    root.add(darkMesh);
+  }
+  if (diningLightMesh) {
+    diningLightMesh.instanceMatrix.needsUpdate = true;
+    root.add(diningLightMesh);
+  }
+  if (diningDarkMesh) {
+    diningDarkMesh.instanceMatrix.needsUpdate = true;
+    root.add(diningDarkMesh);
+  }
 
   // Cozy diorama walnut plinth & theme-tinted border trim beneath the kitchen
   const plinthTrim = new THREE.Mesh(assets.unitBox, palette.plinthTrim);
@@ -556,7 +934,7 @@ export function buildKitchen(
   const stations = new Map<string, StationVisual>();
 
   for (const station of state.stations) {
-    if (station.type === 'floor') continue;
+    if (station.type === 'floor' || station.type === 'dining_floor') continue;
 
     const group = new THREE.Group();
     group.position.set(station.gx + 0.5, 0, station.gz + 0.5);
@@ -629,6 +1007,15 @@ export function buildKitchen(
       }
       case 'trash':
         visual.baseItemY = buildTrashStation(group, assets);
+        break;
+      case 'table':
+        visual.baseItemY = buildTableStation(group, assets, palette);
+        break;
+      case 'door':
+        visual.baseItemY = buildDoorStation(group, assets, palette);
+        break;
+      case 'plant':
+        visual.baseItemY = buildPlantStation(group, assets);
         break;
     }
 

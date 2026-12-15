@@ -2,6 +2,7 @@
 import type {
   CoopLobbyState,
   GameEvent,
+  CustomerState,
   GameState,
   LevelDefinition,
   OrderState,
@@ -11,7 +12,7 @@ import type {
   UpgradeDefinition,
   UpgradeId,
 } from '../types/game';
-import { ICONS } from './icons';
+import { ICONS, getRecipeIcon } from './icons';
 import {
   RECIPE_VIEWS,
   buildCoopScreen,
@@ -217,6 +218,7 @@ export class GameHUD {
 
     this.updateOrders(state.orders);
     this.updateWorld(state.stations, project);
+    this.updateBubbles(state.customers, project);
     this.updateToasts(state.events, project);
   }
 
@@ -232,7 +234,7 @@ export class GameHUD {
         const root = el(
           'div',
           'ticket',
-          `<div class="ticket-pin"></div><div class="ticket-head"><span class="ticket-dish">${ICONS[o.recipeId]}</span><span class="ticket-name">${r.name}</span></div><div class="ticket-badges">${badges}</div><div class="patience"><div class="patience-fill"></div></div>`,
+          `<div class="ticket-pin"></div><div class="ticket-head"><span class="ticket-dish">${getRecipeIcon(o.recipeId)}</span><span class="ticket-name">${r.name}</span></div><div class="ticket-badges">${badges}</div><div class="patience"><div class="patience-fill"></div></div>`,
         );
         this.ordersEl.appendChild(root);
         this.orderEls.set(o.id, { root, fill: root.querySelector('.patience-fill') as HTMLDivElement });
@@ -287,6 +289,49 @@ export class GameHUD {
     }
     this.prune(this.progress, liveP);
     this.prune(this.burn, liveB);
+  }
+
+  private bubbles = new Map<string, { el: HTMLDivElement; fill: HTMLDivElement; icon: HTMLElement; phase: string; recipe: string }>();
+
+  private updateBubbles(customers: CustomerState[], project: Projector): void {
+    const live = new Set<string>();
+    for (const c of customers) {
+      if (c.phase !== 'seated_waiting' && c.phase !== 'eating') continue;
+      const p = project(c.x, 1.55, c.z);
+      if (!p.visible) continue;
+      live.add(c.id);
+      let b = this.bubbles.get(c.id);
+      if (!b) {
+        const root = el('div', 'cust-bubble', '<i class="cb-ico"></i><div class="cb-bar"><div class="cb-fill"></div></div>');
+        this.worldEl.appendChild(root);
+        b = { el: root, fill: root.querySelector('.cb-fill') as HTMLDivElement, icon: root.querySelector('.cb-ico') as HTMLElement, phase: '', recipe: '' };
+        this.bubbles.set(c.id, b);
+      }
+      if (b.phase !== c.phase || b.recipe !== c.recipeId) {
+        b.phase = c.phase;
+        b.recipe = c.recipeId;
+        const eating = c.phase === 'eating';
+        b.el.classList.toggle('eating', eating);
+        b.icon.innerHTML = eating ? `${getRecipeIcon(c.recipeId)}<i class="cb-check">${ICONS.check}</i>` : getRecipeIcon(c.recipeId);
+      }
+      b.el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -100%)`;
+      if (c.phase === 'eating') {
+        b.fill.style.width = `${Math.max(0, Math.min(1, c.eatProgress)) * 100}%`;
+        b.fill.style.background = '#4cc84a';
+        b.el.classList.remove('shake');
+      } else {
+        const r = Math.max(0, Math.min(1, c.patience / Math.max(0.001, c.maxPatience)));
+        b.fill.style.width = `${r * 100}%`;
+        b.fill.style.background = patienceColor(r);
+        b.el.classList.toggle('shake', r <= 0.25);
+      }
+    }
+    for (const [id, b] of this.bubbles) {
+      if (!live.has(id)) {
+        b.el.remove();
+        this.bubbles.delete(id);
+      }
+    }
   }
 
   private prune(map: Map<string, StationOverlay>, live: Set<string>): void {
@@ -558,3 +603,4 @@ export class GameHUD {
     this.overlayRoot.classList.remove('overlay-root', 'active');
   }
 }
+

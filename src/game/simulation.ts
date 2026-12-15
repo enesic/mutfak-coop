@@ -1,5 +1,6 @@
 import type {
   ActionContext,
+  CustomerState,
   GameEvent,
   GameState,
   IngredientItem,
@@ -21,6 +22,7 @@ import {
   getLevel,
   getSpawnPoints,
   getSpawnPointsFromLayout,
+  isWalkableType,
   validateCustomLayout,
 } from './levels';
 import {
@@ -33,8 +35,10 @@ import {
   canCook,
   canCookPot,
   canPourPotToPlate,
+  cookResult,
   createPot,
   emptyPot,
+  isCookedStoveItem,
   pourPotToPlate,
 } from './recipes';
 import {
@@ -47,8 +51,8 @@ import {
 // ---------------------------------------------------------------------------
 // Tunables
 // ---------------------------------------------------------------------------
-export const GRID_WIDTH = 10;
-export const GRID_HEIGHT = 7;
+export const GRID_WIDTH = 12;
+export const GRID_HEIGHT = 9;
 export const PLAYER_SPEED = 3.8; // tiles / second
 export const PLAYER_RADIUS = 0.32;
 export const INTERACT_RANGE = 1.15; // max distance player center -> station tile center
@@ -62,14 +66,23 @@ export const PLATE_RETURN_DELAY = 6.0;
 export const ORDER_SPAWN_INTERVAL = 11;
 export const MAX_ORDERS = 4;
 export const INITIAL_ORDERS = 2;
-export const INITIAL_PLATES = 4;
+export const INITIAL_PLATES = 6;
 export const EVENT_LIFETIME = 4;
 const MAX_SFX_QUEUE = 64;
 
+// Customers (PlateUp!-style dining room)
+export const CUSTOMER_SPEED = 2.4; // tiles / second
+export const CUSTOMER_FIRST_SPAWN = 0.5; // seconds into the shift
+export const CUSTOMER_SPAWN_INTERVAL = 7.5;
+export const CUSTOMER_EAT_TIME = 4.5;
+/** Seated customer z = table.gz + CUSTOMER_SEAT_OFFSET_Z (north side of the table, facing south). */
+export const CUSTOMER_SEAT_OFFSET_Z = -0.32;
+export const CUSTOMER_COLOR_COUNT = 6;
+
 /** Fallback spawn points by colorIndex (P1 coral, P2 teal). */
 export const SPAWN_POINTS: ReadonlyArray<{ x: number; z: number }> = [
-  { x: 4.5, z: 4.5 },
-  { x: 5.5, z: 4.5 },
+  { x: 4.5, z: 6.5 },
+  { x: 7.5, z: 6.5 },
 ];
 
 /**
@@ -248,11 +261,15 @@ export function createInitialState(
     players: { p1: createPlayer('p1', 'Şef 1', 0, spawns[0]) },
     stations: makeStationsFromLayout(activeLayout, level.allowedRecipes.includes('soup')),
     orders: [],
+    customers: [],
     pendingPlateReturns: [],
     events: [],
     sfxQueue: [],
   };
-  for (let i = 0; i < INITIAL_ORDERS; i++) spawnOrder(state);
+  // Legacy kitchens without dining tables get abstract ticket orders; restaurants get customers.
+  if (!hasDiningTables(state)) {
+    for (let i = 0; i < INITIAL_ORDERS; i++) spawnOrder(state);
+  }
   return state;
 }
 
@@ -326,7 +343,15 @@ export function getStationById(state: GameState, id: string | null): StationStat
 
 function isSolid(state: GameState, gx: number, gz: number): boolean {
   const s = getStation(state, gx, gz);
-  return !s || s.type !== 'floor';
+  return !s || !isWalkableType(s.type);
+}
+
+export function hasDiningTables(state: GameState): boolean {
+  return state.stations.some((s) => s.type === 'table');
+}
+
+export function getCustomerAtTable(state: GameState, tableId: string): CustomerState | undefined {
+  return state.customers.find((c) => c.tableStationId === tableId);
 }
 
 function pushEvent(state: GameState, type: GameEvent['type'], text: string, s?: StationState): void {
@@ -396,7 +421,7 @@ function canPlaceOn(s: StationState, item: ItemState): boolean {
       return item.kind === 'ingredient';
     case 'stove':
       if (item.kind === 'pot') return true;
-      return canCook(item) || (item.kind === 'ingredient' && item.ingredient === 'meat' && item.prep === 'cooked');
+      return canCook(item) || isCookedStoveItem(item);
     case 'sink':
       return isDirtyPlate(item);
     default:
@@ -411,10 +436,26 @@ function isSurface(type: StationType): boolean {
 // ---------------------------------------------------------------------------
 // Action context
 // ---------------------------------------------------------------------------
-export function computeActionContext(player: PlayerState, s: StationState | undefined): ActionContext {
-  if (!s || s.type === 'floor') return 'NONE';
+export function computeActionContext(
+  player: PlayerState,
+  s: StationState | undefined,
+  state?: GameState,
+): ActionContext {
+  if (!s || isWalkableType(s.type)) return 'NONE';
   const c = player.carrying;
   switch (s.type) {
+    case 'table': {
+      const customer = state ? getCustomerAtTable(state, s.id) : undefined;
+      if (!c) {
+        // Clear a dirty plate (or any leftover) once the customer is done eating.
+        if (s.item && (!customer || customer.phase === 'leaving')) return 'PICK_UP';
+        return 'NONE';
+      }
+      if (customer && customer.phase === 'seated_waiting' && !s.item && isCleanPlate(c) && c.contents.length > 0) {
+        return 'SERVE';
+      }
+      return 'NONE';
+    }
     case 'serving_window':
       return isCleanPlate(c) ? 'SERVE' : 'NONE';
     case 'trash':
@@ -479,7 +520,7 @@ function findTargetStation(state: GameState, p: PlayerState): StationState | und
   for (let gz = pgz - 2; gz <= pgz + 2; gz++) {
     for (let gx = pgx - 2; gx <= pgx + 2; gx++) {
       const s = getStation(state, gx, gz);
-      if (!s || s.type === 'floor') continue;
+      if (!s || isWalkableType(s.type)) continue;
       const vx = gx + 0.5 - p.x;
       const vz = gz + 0.5 - p.z;
       const dist = Math.hypot(vx, vz);
@@ -500,9 +541,14 @@ function findTargetStation(state: GameState, p: PlayerState): StationState | und
 // Interaction
 // ---------------------------------------------------------------------------
 function servePlate(state: GameState, p: PlayerState, s: StationState): void {
+  if (s.type === 'table') {
+    serveAtTable(state, p, s);
+    return;
+  }
   const plate = p.carrying as PlateItem;
   const recipeId = plate.matchedRecipeId;
-  const orderIdx = recipeId ? state.orders.findIndex((o) => o.recipeId === recipeId) : -1;
+  // The serving window only fulfils ticket orders that are not tied to a seated customer.
+  const orderIdx = recipeId ? state.orders.findIndex((o) => o.recipeId === recipeId && !o.customerId) : -1;
   if (!recipeId || orderIdx < 0) {
     pushEvent(state, 'wrong_dish', recipeId ? 'Bu yemeği isteyen yok!' : 'Tabak eksik ya da yanlış!', s);
     pushSfx(state, 'serve_wrong');
@@ -510,6 +556,14 @@ function servePlate(state: GameState, p: PlayerState, s: StationState): void {
   }
   const order = state.orders[orderIdx];
   state.orders.splice(orderIdx, 1);
+  const tip = awardOrder(state, order);
+  p.carrying = null;
+  state.pendingPlateReturns.push({ id: `ret_${state.ordersCompleted}`, timeLeft: PLATE_RETURN_DELAY });
+  pushEvent(state, 'order_served', `+${order.reward + tip} ${RECIPES[order.recipeId].name}`, s);
+  pushSfx(state, 'serve_ok');
+}
+
+function awardOrder(state: GameState, order: OrderState): number {
   const speedTip = Math.round(order.reward * 0.3 * Math.max(0, order.timeLeft / order.maxTime));
   const comboTip = Math.min(state.combo, 5) * 3;
   const tip = speedTip + comboTip;
@@ -518,9 +572,40 @@ function servePlate(state: GameState, p: PlayerState, s: StationState): void {
   state.score += order.reward + tip;
   state.tips += tip;
   state.earnedStars = computeEarnedStars(state.score, state.starThresholds);
+  return tip;
+}
+
+/** Serves the carried plate to the customer seated at `table`. */
+function serveAtTable(state: GameState, p: PlayerState, table: StationState): void {
+  const plate = p.carrying;
+  const customer = getCustomerAtTable(state, table.id);
+  if (!isCleanPlate(plate) || !customer || customer.phase !== 'seated_waiting' || table.item) return;
+  if (plate.matchedRecipeId !== customer.recipeId) {
+    pushEvent(state, 'wrong_dish', plate.matchedRecipeId ? 'Bu yemeği istemedim!' : 'Tabak eksik ya da yanlış!', table);
+    pushSfx(state, 'serve_wrong');
+    return;
+  }
+  const orderIdx = state.orders.findIndex((o) => o.customerId === customer.id);
+  const recipe = RECIPES[customer.recipeId];
+  const order: OrderState =
+    orderIdx >= 0
+      ? state.orders[orderIdx]
+      : {
+          id: `order_${customer.id}`,
+          recipeId: recipe.id,
+          timeLeft: customer.patience,
+          maxTime: customer.maxPatience,
+          reward: recipe.reward,
+        };
+  if (orderIdx >= 0) state.orders.splice(orderIdx, 1);
+  const tip = awardOrder(state, order);
+  table.item = plate;
+  resetStationWork(table);
   p.carrying = null;
-  state.pendingPlateReturns.push({ id: `ret_${state.ordersCompleted}`, timeLeft: PLATE_RETURN_DELAY });
-  pushEvent(state, 'order_served', `+${order.reward + tip} ${RECIPES[order.recipeId].name}`, s);
+  customer.phase = 'eating';
+  customer.eatProgress = 0;
+  customer.rotY = 0;
+  pushEvent(state, 'order_served', `+${order.reward + tip} ${recipe.name}`, table);
   pushSfx(state, 'serve_ok');
 }
 
@@ -551,6 +636,10 @@ function performAction(state: GameState, p: PlayerState, s: StationState, ctx: A
       } else if (s.type === 'plate_return') {
         s.plateCount -= 1;
         p.carrying = newPlate(true);
+      } else if (s.type === 'table') {
+        const leftover = takeItem(s);
+        // Whatever is left on a table after the customer goes is a dirty plate to wash.
+        p.carrying = leftover && leftover.kind === 'plate' ? { kind: 'plate', dirty: true, contents: [] } : leftover;
       } else {
         p.carrying = takeItem(s);
       }
@@ -769,19 +858,21 @@ function stepStove(state: GameState, s: StationState, dt: number, stoveSpeed: nu
     return;
   }
 
-  // Case 1: Meat
-  if (it.kind === 'ingredient' && it.ingredient === 'meat') {
-    if (it.prep === 'chopped') {
+  // Case 1: Bare ingredients (burger patty, steak, pizza dough)
+  if (it.kind === 'ingredient') {
+    if (canCook(it)) {
       s.isActive = true;
       s.progress += (dt * stoveSpeed) / COOK_TIME;
       if (s.progress >= 1) {
         s.progress = 1;
-        it.prep = 'cooked';
+        const cooked = cookResult(it);
+        it.ingredient = cooked.ingredient;
+        it.prep = cooked.prep;
         s.burnProgress = 0;
         s.isWarning = true;
         pushSfx(state, 'cook_done');
       }
-    } else if (it.prep === 'cooked') {
+    } else if (isCookedStoveItem(it)) {
       s.isActive = true;
       s.isWarning = true;
       s.progress = 1;
@@ -792,7 +883,8 @@ function stepStove(state: GameState, s: StationState, dt: number, stoveSpeed: nu
         it.prep = 'burnt';
         s.isWarning = false;
         s.isActive = false;
-        pushEvent(state, 'item_burnt', 'Et yandı!', s);
+        const label = it.ingredient === 'steak' ? 'Biftek' : it.ingredient === 'dough' ? 'Pizza hamuru' : 'Et';
+        pushEvent(state, 'item_burnt', `${label} yandı!`, s);
         pushSfx(state, 'burn');
       } else if (crossedAnyMark(prevBurn, s.burnProgress, BURN_WARN_MARKS)) {
         pushSfx(state, 'burn_warn');
@@ -844,6 +936,179 @@ function stepStove(state: GameState, s: StationState, dt: number, stoveSpeed: nu
 }
 
 // ---------------------------------------------------------------------------
+// Customers (dining room)
+// ---------------------------------------------------------------------------
+const CUSTOMER_EPS = 1e-4;
+
+/** Number of customers spawned so far this shift (derived purely from state). */
+function customersSpawnedCount(state: GameState): number {
+  const active = state.customers.filter((c) => c.phase === 'entering' || c.phase === 'seated_waiting').length;
+  return state.ordersCompleted + state.ordersFailed + active;
+}
+
+function getDoor(state: GameState): { x: number; z: number } {
+  const door = state.stations.find((s) => s.type === 'door');
+  return door ? { x: door.gx + 0.5, z: door.gz + 0.5 } : { x: state.gridWidth / 2, z: 0.5 };
+}
+
+export function getCustomerSeat(table: StationState): { x: number; z: number } {
+  return { x: table.gx + 0.5, z: table.gz + CUSTOMER_SEAT_OFFSET_Z };
+}
+
+/** Tables that are clean (no item), have no customer assigned and have room for a seat. */
+export function getFreeTables(state: GameState): StationState[] {
+  return state.stations.filter(
+    (s) => s.type === 'table' && s.gz >= 1 && s.item === null && !getCustomerAtTable(state, s.id),
+  );
+}
+
+function spawnCustomer(state: GameState, table: StationState, index: number): CustomerState {
+  const door = getDoor(state);
+  const recipe = RECIPES[recipeForOrderIndex(index, state.allowedRecipes)];
+  const customer: CustomerState = {
+    id: `cust_${index}`,
+    colorIndex: hash32(index * 7 + 3) % CUSTOMER_COLOR_COUNT,
+    phase: 'entering',
+    tableStationId: table.id,
+    x: door.x,
+    z: door.z,
+    rotY: 0,
+    recipeId: recipe.id,
+    patience: recipe.timeLimit,
+    maxPatience: recipe.timeLimit,
+    eatProgress: 0,
+  };
+  state.customers.push(customer);
+  return customer;
+}
+
+/**
+ * Walks `c` toward (tx, tz) along the dining aisle (z = aisleZ): first onto the aisle, then
+ * along it, then straight to the target. Returns true once the target is reached.
+ */
+function walkCustomer(c: CustomerState, tx: number, tz: number, aisleZ: number, dt: number): boolean {
+  let budget = CUSTOMER_SPEED * dt;
+  for (let i = 0; i < 4 && budget > CUSTOMER_EPS; i++) {
+    let gx: number;
+    let gz: number;
+    if (Math.abs(c.x - tx) > CUSTOMER_EPS) {
+      if (Math.abs(c.z - aisleZ) > CUSTOMER_EPS) {
+        gx = c.x;
+        gz = aisleZ;
+      } else {
+        gx = tx;
+        gz = aisleZ;
+      }
+    } else {
+      gx = tx;
+      gz = tz;
+    }
+    const dx = gx - c.x;
+    const dz = gz - c.z;
+    const d = Math.hypot(dx, dz);
+    if (d <= CUSTOMER_EPS) {
+      c.x = gx;
+      c.z = gz;
+      if (gx === tx && gz === tz) break;
+      continue;
+    }
+    const m = Math.min(budget, d);
+    c.rotY = Math.atan2(dx, dz);
+    c.x += (dx / d) * m;
+    c.z += (dz / d) * m;
+    budget -= m;
+    if (m >= d - CUSTOMER_EPS) {
+      c.x = gx;
+      c.z = gz;
+    }
+  }
+  return Math.abs(c.x - tx) <= CUSTOMER_EPS && Math.abs(c.z - tz) <= CUSTOMER_EPS;
+}
+
+function expireCustomer(state: GameState, c: CustomerState, table: StationState | undefined): void {
+  state.orders = state.orders.filter((o) => o.customerId !== c.id);
+  state.combo = 0;
+  state.ordersFailed += 1;
+  c.patience = 0;
+  c.phase = 'leaving';
+  pushEvent(state, 'order_expired', `${RECIPES[c.recipeId].name} bekleyen müşteri gitti!`, table);
+  pushSfx(state, 'order_expired');
+}
+
+function stepCustomers(state: GameState, dt: number): void {
+  const door = getDoor(state);
+  const aisleZ = door.z;
+
+  // Spawn: first customer at CUSTOMER_FIRST_SPAWN, then one every CUSTOMER_SPAWN_INTERVAL
+  // whenever a clean, unassigned table is free (spawns are never more than the free tables).
+  if (state.elapsedTime >= CUSTOMER_FIRST_SPAWN) {
+    const allowed = 1 + Math.floor((state.elapsedTime - CUSTOMER_FIRST_SPAWN) / CUSTOMER_SPAWN_INTERVAL);
+    const index = customersSpawnedCount(state);
+    const doorBusy = state.customers.some(
+      (c) => c.phase === 'entering' && Math.hypot(c.x - door.x, c.z - door.z) < 0.9,
+    );
+    if (index < allowed && !doorBusy) {
+      const free = getFreeTables(state);
+      if (free.length > 0) spawnCustomer(state, free[hash32(index * 31 + 7) % free.length], index);
+    }
+  }
+
+  const gone: string[] = [];
+  for (const c of state.customers) {
+    const table = getStationById(state, c.tableStationId);
+    switch (c.phase) {
+      case 'entering': {
+        if (!table) {
+          c.phase = 'leaving';
+          break;
+        }
+        const seat = getCustomerSeat(table);
+        if (walkCustomer(c, seat.x, seat.z, aisleZ, dt)) {
+          c.phase = 'seated_waiting';
+          c.rotY = 0; // facing south toward the table
+          const recipe = RECIPES[c.recipeId];
+          state.orders.push({
+            id: `order_${c.id}`,
+            recipeId: c.recipeId,
+            timeLeft: c.patience,
+            maxTime: c.maxPatience,
+            reward: recipe.reward,
+            customerId: c.id,
+            tableStationId: c.tableStationId,
+          });
+        }
+        break;
+      }
+      case 'seated_waiting': {
+        c.rotY = 0;
+        c.patience = Math.max(0, c.patience - dt);
+        const order = state.orders.find((o) => o.customerId === c.id);
+        if (order) order.timeLeft = c.patience;
+        if (c.patience <= 0) expireCustomer(state, c, table);
+        break;
+      }
+      case 'eating': {
+        c.rotY = 0;
+        c.eatProgress = Math.min(1, c.eatProgress + dt / CUSTOMER_EAT_TIME);
+        if (c.eatProgress >= 1) {
+          if (table) {
+            table.item = newPlate(true);
+            resetStationWork(table);
+          }
+          c.phase = 'leaving';
+        }
+        break;
+      }
+      case 'leaving': {
+        if (walkCustomer(c, door.x, door.z, aisleZ, dt)) gone.push(c.id);
+        break;
+      }
+    }
+  }
+  if (gone.length > 0) state.customers = state.customers.filter((c) => !gone.includes(c.id));
+}
+
+// ---------------------------------------------------------------------------
 // Step
 // ---------------------------------------------------------------------------
 const NO_INPUT: PlayerInput = { moveX: 0, moveZ: 0, actionPressed: false, actionHeld: false };
@@ -875,14 +1140,14 @@ export function stepSimulation(state: GameState, dt: number, inputs: Record<stri
     const input = inputs[id] ?? NO_INPUT;
     let target = findTargetStation(state, p);
     if (input.actionPressed && target) {
-      performAction(state, p, target, computeActionContext(p, target));
+      performAction(state, p, target, computeActionContext(p, target, state));
     }
     p.isWorking = input.actionHeld
       ? performHeldWork(state, p, target, dt, mult.chopSpeed, mult.washSpeed)
       : false;
     target = findTargetStation(state, p);
     p.targetStationId = target ? target.id : null;
-    p.actionContext = computeActionContext(p, target);
+    p.actionContext = computeActionContext(p, target, state);
   }
 
   // 3) Stoves
@@ -890,7 +1155,7 @@ export function stepSimulation(state: GameState, dt: number, inputs: Record<stri
     if (s.type === 'stove') stepStove(state, s, dt, mult.stoveSpeed);
   }
 
-  // 4) Dirty plate returns
+  // 4) Dirty plate returns (legacy serving window)
   const ret = state.stations.find((t) => t.type === 'plate_return');
   for (const r of state.pendingPlateReturns) r.timeLeft -= dt;
   const arrived = state.pendingPlateReturns.filter((r) => r.timeLeft <= 0).length;
@@ -899,11 +1164,15 @@ export function stepSimulation(state: GameState, dt: number, inputs: Record<stri
     if (ret) ret.plateCount += arrived;
   }
 
-  // 5) Orders
-  for (const o of state.orders) o.timeLeft -= dt;
-  const expired = state.orders.filter((o) => o.timeLeft <= 0);
+  // 5) Customers (dining room) — spawn, walk, wait, eat, leave
+  const diningRoom = hasDiningTables(state);
+  if (diningRoom) stepCustomers(state, dt);
+
+  // 6) Ticket orders not tied to a customer (legacy serving window)
+  for (const o of state.orders) if (!o.customerId) o.timeLeft -= dt;
+  const expired = state.orders.filter((o) => !o.customerId && o.timeLeft <= 0);
   if (expired.length > 0) {
-    state.orders = state.orders.filter((o) => o.timeLeft > 0);
+    state.orders = state.orders.filter((o) => o.customerId || o.timeLeft > 0);
     const win = state.stations.find((t) => t.type === 'serving_window');
     for (const o of expired) {
       state.ordersFailed += 1;
@@ -912,13 +1181,15 @@ export function stepSimulation(state: GameState, dt: number, inputs: Record<stri
       pushSfx(state, 'order_expired');
     }
   }
-  const crossedInterval =
-    Math.floor(state.elapsedTime / ORDER_SPAWN_INTERVAL) > Math.floor(prevElapsed / ORDER_SPAWN_INTERVAL);
-  if (state.orders.length === 0 || (crossedInterval && state.orders.length < MAX_ORDERS)) {
-    spawnOrder(state);
+  if (!diningRoom) {
+    const crossedInterval =
+      Math.floor(state.elapsedTime / ORDER_SPAWN_INTERVAL) > Math.floor(prevElapsed / ORDER_SPAWN_INTERVAL);
+    if (state.orders.length === 0 || (crossedInterval && state.orders.length < MAX_ORDERS)) {
+      spawnOrder(state);
+    }
   }
 
-  // 6) Day timer
+  // 7) Day timer
   if (state.timeRemaining <= 0) {
     state.timeRemaining = 0;
     state.phase = 'ended';

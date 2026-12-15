@@ -358,6 +358,153 @@ function buildCheeseMesh(prep: PrepState, assets: RenderAssets): THREE.Group {
   return g;
 }
 
+function buildDoughMesh(prep: PrepState, assets: RenderAssets): THREE.Group {
+  const g = new THREE.Group();
+
+  if (prep === 'burnt') {
+    // Charred black pizza disc
+    const charDisc = new THREE.Mesh(assets.unitCylinder16, assets.burnt);
+    charDisc.scale.set(0.38, 0.04, 0.38);
+    charDisc.position.y = 0.022;
+    g.add(charDisc);
+
+    const charSpot1 = new THREE.Mesh(assets.unitBox, assets.burntCrust);
+    charSpot1.scale.set(0.14, 0.022, 0.1);
+    charSpot1.position.set(-0.05, 0.044, 0.04);
+    charSpot1.rotation.y = 0.5;
+    g.add(charSpot1);
+
+    const charSpot2 = new THREE.Mesh(assets.unitBox, assets.burntCrust);
+    charSpot2.scale.set(0.11, 0.02, 0.12);
+    charSpot2.position.set(0.06, 0.043, -0.05);
+    charSpot2.rotation.y = -0.35;
+    g.add(charSpot2);
+    return g;
+  }
+
+  if (prep === 'raw') {
+    // Plump floury cream dough ball
+    const ball = new THREE.Mesh(assets.unitSphere, assets.doughRaw);
+    ball.scale.set(0.32, 0.23, 0.32);
+    ball.position.y = 0.11;
+    g.add(ball);
+
+    const puff = new THREE.Mesh(assets.unitSphere, assets.doughRaw);
+    puff.scale.set(0.18, 0.12, 0.18);
+    puff.position.set(0.04, 0.18, -0.03);
+    g.add(puff);
+
+    // Soft flour-dusted spots on top
+    const flour1 = new THREE.Mesh(assets.unitCylinder12, assets.doughFlour);
+    flour1.scale.set(0.14, 0.012, 0.11);
+    flour1.position.set(-0.03, 0.222, 0.03);
+    flour1.rotation.y = 0.4;
+    g.add(flour1);
+
+    const flour2 = new THREE.Mesh(assets.unitCylinder12, assets.doughFlour);
+    flour2.scale.set(0.09, 0.01, 0.08);
+    flour2.position.set(0.06, 0.21, -0.02);
+    g.add(flour2);
+    return g;
+  }
+
+  if (prep === 'chopped') {
+    // Flat rolled dough disc ready to bake
+    const disc = new THREE.Mesh(assets.unitCylinder16, assets.doughRaw);
+    disc.scale.set(0.4, 0.032, 0.4);
+    disc.position.y = 0.018;
+    g.add(disc);
+
+    const flourDust = new THREE.Mesh(assets.unitCylinder12, assets.doughFlour);
+    flourDust.scale.set(0.18, 0.008, 0.15);
+    flourDust.position.set(-0.03, 0.036, 0.02);
+    g.add(flourDust);
+    return g;
+  }
+
+  // Cooked: golden baked pizza crust with toasted raised outer edge
+  const crustBase = new THREE.Mesh(assets.unitCylinder16, assets.doughCooked);
+  crustBase.scale.set(0.41, 0.034, 0.41);
+  crustBase.position.y = 0.019;
+  g.add(crustBase);
+
+  const rimSegments = 8;
+  for (let i = 0; i < rimSegments; i++) {
+    const a = (i / rimSegments) * Math.PI * 2;
+    const seg = new THREE.Mesh(assets.unitBox, assets.doughCrustEdge);
+    seg.scale.set(0.12, 0.044, 0.055);
+    seg.position.set(Math.cos(a) * 0.185, 0.028, Math.sin(a) * 0.185);
+    seg.rotation.y = -a + Math.PI * 0.5;
+    g.add(seg);
+  }
+
+  return g;
+}
+
+function buildSteakMesh(prep: PrepState, assets: RenderAssets): THREE.Group {
+  if (prep === 'burnt') return buildBurntLump(assets);
+  const g = new THREE.Group();
+
+  if (prep === 'raw' || prep === 'chopped') {
+    const rawCut = new THREE.Mesh(assets.unitCylinder16, assets.meatRaw);
+    rawCut.scale.set(0.38, 0.095, 0.26);
+    rawCut.position.y = 0.048;
+    g.add(rawCut);
+
+    const marble = new THREE.Mesh(assets.unitBox, assets.meatFat);
+    marble.scale.set(0.18, 0.012, 0.03);
+    marble.position.set(-0.02, 0.098, 0.02);
+    marble.rotation.y = 0.35;
+    g.add(marble);
+    return g;
+  }
+
+  // Cooked: seared dark-brown rectangular/oval steak with distinct dark grill stripes + herb-butter pat
+  const searedEdge = new THREE.Mesh(assets.unitCylinder16, assets.steakEdge);
+  searedEdge.scale.set(0.4, 0.072, 0.27);
+  searedEdge.position.y = 0.038;
+  g.add(searedEdge);
+
+  const steakTop = new THREE.Mesh(assets.unitCylinder16, assets.steakCooked);
+  steakTop.scale.set(0.36, 0.078, 0.24);
+  steakTop.position.y = 0.044;
+  g.add(steakTop);
+
+  // Distinct dark diagonal grill stripes
+  const stripeXs = [-0.105, -0.035, 0.035, 0.105];
+  for (const sx of stripeXs) {
+    const stripe = new THREE.Mesh(assets.unitBox, assets.meatGrill);
+    stripe.scale.set(0.022, 0.012, 0.18);
+    stripe.position.set(sx, 0.086, 0);
+    stripe.rotation.y = 0.42;
+    g.add(stripe);
+  }
+
+  // Tiny melting yellow herb-butter pat on top
+  const butterMelt = new THREE.Mesh(assets.unitCylinder12, assets.butterPat);
+  butterMelt.scale.set(0.125, 0.009, 0.11);
+  butterMelt.position.set(0.01, 0.088, 0.005);
+  g.add(butterMelt);
+
+  const butterCube = new THREE.Mesh(assets.unitBox, assets.butterPat);
+  butterCube.scale.set(0.078, 0.028, 0.078);
+  butterCube.position.set(0.01, 0.101, 0.005);
+  butterCube.rotation.y = 0.35;
+  g.add(butterCube);
+
+  const herbDot1 = new THREE.Mesh(assets.unitBox, assets.herbSpeck);
+  herbDot1.scale.set(0.02, 0.008, 0.02);
+  herbDot1.position.set(-0.005, 0.117, 0.012);
+  g.add(herbDot1);
+
+  const herbDot2 = new THREE.Mesh(assets.unitBox, assets.herbSpeck);
+  herbDot2.scale.set(0.018, 0.008, 0.018);
+  herbDot2.position.set(0.024, 0.117, -0.01);
+  g.add(herbDot2);
+
+  return g;
+}
+
 function buildIngredientMesh(
   ingredient: IngredientType,
   prep: PrepState,
@@ -374,6 +521,10 @@ function buildIngredientMesh(
       return buildBunMesh(prep, assets);
     case 'cheese':
       return buildCheeseMesh(prep, assets);
+    case 'dough':
+      return buildDoughMesh(prep, assets);
+    case 'steak':
+      return buildSteakMesh(prep, assets);
   }
 }
 
@@ -662,6 +813,117 @@ function buildPlatedSalad(
   return salad;
 }
 
+function buildPlatedSteak(
+  contents: PlateIngredient[],
+  assets: RenderAssets
+): THREE.Group {
+  const plated = new THREE.Group();
+  const baseY = 0.044;
+
+  const steakEntry = contents.find((c) => c.ingredient === 'steak');
+  const prep: PrepState = steakEntry?.prep ?? 'cooked';
+
+  const steakMesh = buildSteakMesh(prep, assets);
+  steakMesh.position.set(-0.015, baseY, 0.01);
+  steakMesh.rotation.y = 0.2;
+  steakMesh.scale.setScalar(1.06);
+  plated.add(steakMesh);
+
+  if (prep !== 'burnt') {
+    // Fresh green parsley garnish sprig on the side of the plate
+    const garnishPositions: [number, number, number, number][] = [
+      [0.145, baseY + 0.02, -0.09, 0.45],
+      [0.175, baseY + 0.026, -0.055, -0.5],
+      [0.13, baseY + 0.028, -0.045, 1.15],
+    ];
+    for (const [gx, gy, gz, ry] of garnishPositions) {
+      const leaf = new THREE.Mesh(assets.unitBox, assets.herbSpeck);
+      leaf.scale.set(0.052, 0.016, 0.032);
+      leaf.position.set(gx, gy, gz);
+      leaf.rotation.set(0.18, ry, 0.12);
+      plated.add(leaf);
+    }
+  }
+
+  return plated;
+}
+
+function buildPlatedPizza(
+  contents: PlateIngredient[],
+  isCompletePizza: boolean,
+  assets: RenderAssets
+): THREE.Group {
+  const pizza = new THREE.Group();
+  const baseY = 0.044;
+
+  const hasBurnt = contents.some((c) => c.prep === 'burnt');
+  if (hasBurnt) {
+    const charred = buildDoughMesh('burnt', assets);
+    charred.position.y = baseY;
+    pizza.add(charred);
+    return pizza;
+  }
+
+  // Round golden pizza crust
+  const crust = buildDoughMesh('cooked', assets);
+  crust.position.y = baseY;
+  crust.scale.set(1.08, 1.0, 1.08);
+  pizza.add(crust);
+
+  const hasTomato = isCompletePizza || contents.some((c) => c.ingredient === 'tomato');
+  const hasCheese = isCompletePizza || contents.some((c) => c.ingredient === 'cheese');
+
+  if (hasTomato) {
+    // Rich red tomato sauce layer
+    const sauce = new THREE.Mesh(assets.unitCylinder16, assets.pizzaSauce);
+    sauce.scale.set(0.36, 0.014, 0.36);
+    sauce.position.y = baseY + 0.038;
+    pizza.add(sauce);
+  }
+
+  if (hasCheese) {
+    // Melted golden cheese layer
+    const cheese = new THREE.Mesh(assets.unitCylinder16, assets.pizzaCheese);
+    cheese.scale.set(0.325, 0.014, 0.325);
+    cheese.position.y = baseY + (hasTomato ? 0.047 : 0.039);
+    pizza.add(cheese);
+  }
+
+  if (isCompletePizza || (hasTomato && hasCheese)) {
+    // Savory red pepperoni slices
+    const pepperonis: [number, number][] = [
+      [-0.085, -0.055],
+      [0.08, -0.06],
+      [0.0, 0.01],
+      [-0.07, 0.085],
+      [0.075, 0.075],
+    ];
+    for (const [px, pz] of pepperonis) {
+      const pep = new THREE.Mesh(assets.unitCylinder12, assets.pepperoni);
+      pep.scale.set(0.068, 0.012, 0.068);
+      pep.position.set(px, baseY + 0.057, pz);
+      pizza.add(pep);
+    }
+
+    // Crisp green basil dots/leaves
+    const basils: [number, number, number][] = [
+      [-0.015, -0.085, 0.4],
+      [-0.1, 0.025, -0.6],
+      [0.095, 0.01, 0.9],
+      [0.01, 0.095, -0.3],
+    ];
+    for (const [bx, bz, ry] of basils) {
+      const leaf = new THREE.Mesh(assets.unitBox, assets.herbSpeck);
+      leaf.scale.set(0.042, 0.01, 0.024);
+      leaf.position.set(bx, baseY + 0.061, bz);
+      leaf.rotation.y = ry;
+      pizza.add(leaf);
+    }
+  }
+
+  return pizza;
+}
+
 export function createItemVisual(
   item: ItemState,
   assets: RenderAssets
@@ -685,6 +947,8 @@ export function createItemVisual(
     if (item.contents.length > 0) {
       hasBurnt = item.contents.some((c) => c.prep === 'burnt');
       const hasBun = item.contents.some((c) => c.ingredient === 'bun');
+      const hasSteak = item.contents.some((c) => c.ingredient === 'steak');
+      const hasDough = item.contents.some((c) => c.ingredient === 'dough');
       const isSoup =
         item.matchedRecipeId === 'soup' ||
         (item.contents.length === 1 &&
@@ -694,6 +958,13 @@ export function createItemVisual(
       if (isSoup) {
         group.add(buildPlatedSoup(assets, hasBurnt));
         hasSteam = !hasBurnt;
+      } else if (item.matchedRecipeId === 'steak' || hasSteak) {
+        group.add(buildPlatedSteak(item.contents, assets));
+        hasSteam = !hasBurnt;
+      } else if (item.matchedRecipeId === 'pizza' || hasDough) {
+        const isCompletePizza = item.matchedRecipeId === 'pizza';
+        group.add(buildPlatedPizza(item.contents, isCompletePizza, assets));
+        hasSteam = isCompletePizza && !hasBurnt;
       } else if (
         item.matchedRecipeId === 'burger' ||
         item.matchedRecipeId === 'cheeseburger' ||

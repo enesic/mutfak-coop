@@ -44,7 +44,9 @@ function getStationTurkishLabel(station: StationState | null | undefined): strin
   if (!station) return 'Karo';
   switch (station.type) {
     case 'floor':
-      return 'Zemin';
+      return 'Mutfak Zemini';
+    case 'dining_floor':
+      return 'Salon Parkesi';
     case 'counter':
       return 'Tezgâh';
     case 'cutting_board':
@@ -61,6 +63,12 @@ function getStationTurkishLabel(station: StationState | null | undefined): strin
       return 'Servis Penceresi';
     case 'trash':
       return 'Çöp Kutusu';
+    case 'table':
+      return 'Yemek Masası';
+    case 'door':
+      return 'Giriş Kapısı';
+    case 'plant':
+      return 'Salon Bitkisi';
     case 'crate': {
       switch (station.crateIngredient) {
         case 'lettuce':
@@ -73,6 +81,10 @@ function getStationTurkishLabel(station: StationState | null | undefined): strin
           return 'Ekmek Kasası';
         case 'cheese':
           return 'Peynir Kasası';
+        case 'dough':
+          return 'Hamur Kasası';
+        case 'steak':
+          return 'Biftek Kasası';
         default:
           return 'Malzeme Kasası';
       }
@@ -283,9 +295,9 @@ function bootstrap(): void {
     const currentLayout = progress.customization.customLayouts[designLevelId] ?? level.layout;
     const hitChar = currentLayout[hit.gz]?.[hit.gx];
 
-    if (hitChar === '1' || hitChar === '2') {
+    if (hitChar === '1' || hitChar === '2' || hitChar === 'E') {
       sound.play('serve_wrong');
-      clearDesignSelection('Şef başlangıç karosu taşınamaz!');
+      clearDesignSelection(hitChar === 'E' ? 'Giriş kapısı taşınamaz!' : 'Şef başlangıç karosu taşınamaz!');
       return;
     }
 

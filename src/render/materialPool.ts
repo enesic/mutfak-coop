@@ -75,9 +75,11 @@ export class RenderAssets {
   // Shared Geometries
   public readonly unitBox: THREE.BoxGeometry;
   public readonly floorTile: THREE.BoxGeometry;
+  public readonly diningPlank: THREE.BoxGeometry;
   public readonly unitCylinder12: THREE.CylinderGeometry;
   public readonly unitCylinder16: THREE.CylinderGeometry;
   public readonly unitSphere: THREE.SphereGeometry;
+  public readonly unitOctahedron: THREE.OctahedronGeometry;
   public readonly blobShadowPlane: THREE.PlaneGeometry;
   public readonly plateDisc: THREE.CylinderGeometry;
   public readonly plateInner: THREE.CylinderGeometry;
@@ -91,8 +93,28 @@ export class RenderAssets {
   // Shared Materials
   public readonly floorLight: THREE.MeshLambertMaterial;
   public readonly floorDark: THREE.MeshLambertMaterial;
+  public readonly diningFloorLight: THREE.MeshLambertMaterial;
+  public readonly diningFloorDark: THREE.MeshLambertMaterial;
   public readonly plinthDark: THREE.MeshLambertMaterial;
   public readonly plinthTrim: THREE.MeshLambertMaterial;
+
+  // Dining Room Props (Table, Chair, Door, Plant)
+  public readonly tableClothWhite: THREE.MeshLambertMaterial;
+  public readonly tableWood: THREE.MeshLambertMaterial;
+  public readonly chairWood: THREE.MeshLambertMaterial;
+  public readonly chairCushion: THREE.MeshLambertMaterial;
+  public readonly saltWhite: THREE.MeshLambertMaterial;
+  public readonly pepperDark: THREE.MeshLambertMaterial;
+  public readonly doorFrameWood: THREE.MeshLambertMaterial;
+  public readonly doorPanelWood: THREE.MeshLambertMaterial;
+  public readonly doormatCoir: THREE.MeshLambertMaterial;
+  public readonly doormatBorder: THREE.MeshLambertMaterial;
+  public readonly terracotta: THREE.MeshLambertMaterial;
+  public readonly terracottaRim: THREE.MeshLambertMaterial;
+  public readonly soilDark: THREE.MeshLambertMaterial;
+  public readonly foliageDark: THREE.MeshLambertMaterial;
+  public readonly foliageMid: THREE.MeshLambertMaterial;
+  public readonly foliageLight: THREE.MeshLambertMaterial;
 
   public readonly cabinetCream: THREE.MeshLambertMaterial;
   public readonly cabinetTrim: THREE.MeshLambertMaterial;
@@ -149,9 +171,27 @@ export class RenderAssets {
   public readonly cheeseRaw: THREE.MeshLambertMaterial;
   public readonly cheeseRind: THREE.MeshLambertMaterial;
   public readonly cheeseMelted: THREE.MeshLambertMaterial;
+  public readonly doughRaw: THREE.MeshLambertMaterial;
+  public readonly doughFlour: THREE.MeshLambertMaterial;
+  public readonly doughCooked: THREE.MeshLambertMaterial;
+  public readonly doughCrustEdge: THREE.MeshLambertMaterial;
+  public readonly steakCooked: THREE.MeshLambertMaterial;
+  public readonly steakEdge: THREE.MeshLambertMaterial;
+  public readonly butterPat: THREE.MeshLambertMaterial;
+  public readonly herbSpeck: THREE.MeshLambertMaterial;
+  public readonly pizzaSauce: THREE.MeshLambertMaterial;
+  public readonly pizzaCheese: THREE.MeshLambertMaterial;
+  public readonly pepperoni: THREE.MeshLambertMaterial;
   public readonly burnt: THREE.MeshLambertMaterial;
   public readonly burntCrust: THREE.MeshLambertMaterial;
   public readonly smoke: THREE.MeshBasicMaterial;
+
+  // Customer Materials (6 distinct pastel jackets + hair/pants/skin)
+  public readonly customerJackets: THREE.MeshLambertMaterial[];
+  public readonly customerHairs: THREE.MeshLambertMaterial[];
+  public readonly customerSkins: THREE.MeshLambertMaterial[];
+  public readonly customerPants: THREE.MeshLambertMaterial;
+  public readonly customerShirt: THREE.MeshLambertMaterial;
 
   public readonly chefCoral: THREE.MeshLambertMaterial;
   public readonly chefTeal: THREE.MeshLambertMaterial;
@@ -178,9 +218,11 @@ export class RenderAssets {
     // Geometries
     this.unitBox = this.trackGeo(new THREE.BoxGeometry(1, 1, 1));
     this.floorTile = this.trackGeo(new THREE.BoxGeometry(1, 0.12, 1));
+    this.diningPlank = this.trackGeo(new THREE.BoxGeometry(0.97, 0.12, 0.465));
     this.unitCylinder12 = this.trackGeo(new THREE.CylinderGeometry(0.5, 0.5, 1, 12));
     this.unitCylinder16 = this.trackGeo(new THREE.CylinderGeometry(0.5, 0.5, 1, 16));
     this.unitSphere = this.trackGeo(new THREE.SphereGeometry(0.5, 10, 8));
+    this.unitOctahedron = this.trackGeo(new THREE.OctahedronGeometry(0.5, 0));
 
     const shadowPlane = new THREE.PlaneGeometry(0.88, 0.88);
     shadowPlane.rotateX(-Math.PI / 2);
@@ -202,8 +244,28 @@ export class RenderAssets {
     // Materials: Default Floor & Diorama Base
     this.floorLight = this.lambert(0xf5ead6);
     this.floorDark = this.lambert(0xe6d8be);
+    this.diningFloorLight = this.lambert(0xd6a166);
+    this.diningFloorDark = this.lambert(0xbe864c);
     this.plinthDark = this.lambert(0x423022);
     this.plinthTrim = this.lambert(0x6b4d35);
+
+    // Materials: Dining Room Props
+    this.tableClothWhite = this.lambert(0xfcf8f0);
+    this.tableWood = this.lambert(0x9b6233);
+    this.chairWood = this.lambert(0xb57540);
+    this.chairCushion = this.lambert(0xf1e5d1);
+    this.saltWhite = this.lambert(0xffffff);
+    this.pepperDark = this.lambert(0x322c28);
+    this.doorFrameWood = this.lambert(0x5c3a21);
+    this.doorPanelWood = this.lambert(0x88542e);
+    this.doormatCoir = this.lambert(0xbe8c50);
+    this.doormatBorder = this.lambert(0x57371f);
+    this.terracotta = this.lambert(0xc96642);
+    this.terracottaRim = this.lambert(0xd97954);
+    this.soilDark = this.lambert(0x3d2a1d);
+    this.foliageDark = this.lambert(0x337a37);
+    this.foliageMid = this.lambert(0x4ca146);
+    this.foliageLight = this.lambert(0x74c65a);
 
     // Materials: Modular Counters & Wood
     this.cabinetCream = this.lambert(0xf2e5cf);
@@ -284,6 +346,17 @@ export class RenderAssets {
     this.cheeseRaw = this.lambert(0xffd23f);
     this.cheeseRind = this.lambert(0xe5a222);
     this.cheeseMelted = this.lambert(0xffbd2e);
+    this.doughRaw = this.lambert(0xf5ebd2);
+    this.doughFlour = this.lambert(0xfffcf3);
+    this.doughCooked = this.lambert(0xdca04c);
+    this.doughCrustEdge = this.lambert(0xc68434);
+    this.steakCooked = this.lambert(0x5e2c17);
+    this.steakEdge = this.lambert(0x421c0d);
+    this.butterPat = this.lambert(0xffe156);
+    this.herbSpeck = this.lambert(0x3ca83c);
+    this.pizzaSauce = this.lambert(0xd42c22);
+    this.pizzaCheese = this.lambert(0xffca3a);
+    this.pepperoni = this.lambert(0xb0211c);
     this.burnt = this.lambert(0x282320);
     this.burntCrust = this.lambert(0x3d3430);
     this.smoke = this.trackMat(
@@ -294,6 +367,32 @@ export class RenderAssets {
         depthWrite: false,
       })
     );
+
+    // Materials: Customers (6 distinct PlateUp!-style pastel jackets)
+    this.customerJackets = [
+      this.lambert(0x3d5a80), // 0: navy
+      this.lambert(0xe09f3e), // 1: mustard
+      this.lambert(0x8e5572), // 2: plum
+      this.lambert(0x588157), // 3: olive
+      this.lambert(0xc8553d), // 4: berry
+      this.lambert(0x4a7c9b), // 5: denim
+    ];
+    this.customerHairs = [
+      this.lambert(0x3a2618), // espresso
+      this.lambert(0x6e4427), // chestnut
+      this.lambert(0xd9a84e), // blonde
+      this.lambert(0x8c3c2b), // auburn
+      this.lambert(0x2b2d34), // charcoal
+      this.lambert(0x8a6443), // light brown
+    ];
+    this.customerSkins = [
+      this.lambert(0xf5c6a5),
+      this.lambert(0xe6ad84),
+      this.lambert(0xf7d5bc),
+      this.lambert(0xc98b63),
+    ];
+    this.customerPants = this.lambert(0x3a3f4b);
+    this.customerShirt = this.lambert(0xfaf5eb);
 
     // Materials: Chefs (6 customization colors + crown + bandana)
     this.chefCoral = this.lambert(CHEF_COLOR_HEX.coral);
@@ -443,6 +542,21 @@ export class RenderAssets {
 
   public getChefColorMaterial(color: ChefColorId): THREE.MeshLambertMaterial {
     return this.chefColorMaterials[color] ?? this.chefCoral;
+  }
+
+  public getCustomerJacketMaterial(colorIndex: number): THREE.MeshLambertMaterial {
+    const idx = Math.abs(Math.floor(colorIndex)) % this.customerJackets.length;
+    return this.customerJackets[idx];
+  }
+
+  public getCustomerHairMaterial(colorIndex: number): THREE.MeshLambertMaterial {
+    const idx = Math.abs(Math.floor(colorIndex)) % this.customerHairs.length;
+    return this.customerHairs[idx];
+  }
+
+  public getCustomerSkinMaterial(colorIndex: number): THREE.MeshLambertMaterial {
+    const idx = Math.abs(Math.floor(colorIndex)) % this.customerSkins.length;
+    return this.customerSkins[idx];
   }
 
   public createDynamicBurnerMaterial(): THREE.MeshLambertMaterial {

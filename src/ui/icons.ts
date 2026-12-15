@@ -1,4 +1,4 @@
-import type { ActionContext, IngredientType, PrepState, RecipeId, UpgradeId } from '../types/game';
+﻿import type { ActionContext, IngredientType, PrepState, RecipeId, UpgradeId } from '../types/game';
 
 const O = '#3a2a1d';
 
@@ -31,6 +31,23 @@ const CHEESE = (chopped: boolean): string =>
     ? `<g stroke="${O}" stroke-width="2.5"><rect x="6" y="20" width="16" height="16" rx="2" fill="#ffd23f"/><rect x="26" y="12" width="16" height="16" rx="2" fill="#ffc21a"/><rect x="24" y="30" width="14" height="10" rx="2" fill="#ffd96a"/></g>`
     : `<g stroke="${O}" stroke-width="2.5"><path d="M4 34L36 10l8 8v18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" fill="#ffd23f"/><path d="M4 34h40" fill="none"/><circle cx="16" cy="34" r="2" fill="#e0a916" stroke="none"/><circle cx="32" cy="26" r="3" fill="#e0a916" stroke="none"/></g>`;
 
+const DOUGH = (prep: PrepState): string =>
+  prep === 'chopped'
+    ? `<g stroke="${O}" stroke-width="2.5"><ellipse cx="24" cy="27" rx="20" ry="12" fill="#f6e2b3"/><ellipse cx="20" cy="24" rx="10" ry="4.5" fill="#fff3d4" stroke="none"/><path d="M36 20l6-5M38 30l6 2" fill="none" stroke="#c9a15b"/></g>`
+    : prep === 'cooked' || prep === 'burnt'
+      ? `<g stroke="${O}" stroke-width="2.5"><ellipse cx="24" cy="27" rx="20" ry="12" fill="${prep === 'burnt' ? '#3b2a20' : '#e0a040'}"/><ellipse cx="24" cy="26" rx="13" ry="7" fill="${prep === 'burnt' ? '#54403a' : '#f2c36a'}" stroke="none"/><path d="M14 24l4 2M28 22l5 3M22 30l5 1" stroke="#b9772a" fill="none" stroke-width="2"/></g>`
+      : `<g stroke="${O}" stroke-width="2.5"><path d="M8 30c-4-10 4-20 16-20s22 8 16 20c-3 7-26 7-32 0z" fill="#f6e2b3"/><ellipse cx="18" cy="19" rx="6" ry="3.5" fill="#fff3d4" stroke="none"/></g>`;
+
+const STEAK = (prep: PrepState): string => {
+  const cooked = prep === 'cooked' || prep === 'burnt';
+  const fill = prep === 'burnt' ? '#2b2320' : cooked ? '#8a4a2b' : '#e8605e';
+  const hi = prep === 'burnt' ? '#4a3d38' : cooked ? '#b0683f' : '#f7a09c';
+  const extra = cooked
+    ? `<path d="M13 22l9 10M21 17l11 13M30 16l7 9" stroke="${O}" stroke-width="2.5" fill="none" opacity=".55"/><rect x="26" y="22" width="9" height="6" rx="1.5" fill="#ffe27a" stroke="${O}" stroke-width="2"/>`
+    : `<path d="M16 32c4 2 9 2 13 0" fill="none" stroke="#fff3f0" stroke-width="3" opacity=".8"/><circle cx="35" cy="20" r="4" fill="#fff3f0" stroke="${O}" stroke-width="2"/>`;
+  return `<g stroke="${O}" stroke-width="2.5"><path d="M6 26c-2-9 6-16 16-16 8 0 12 3 18 4 5 2 4 10 0 15-5 7-14 10-23 7-5-2-10-4-11-10z" fill="${fill}"/><ellipse cx="19" cy="20" rx="8" ry="4" fill="${hi}" stroke="none"/>${extra}</g>`;
+};
+
 export function getIngredientIcon(type: IngredientType, prep: PrepState = 'raw'): string {
   const chopped = prep === 'chopped';
   switch (type) {
@@ -44,9 +61,12 @@ export function getIngredientIcon(type: IngredientType, prep: PrepState = 'raw')
       return svg(MEAT(prep));
     case 'bun':
       return svg(BUN());
+    case 'dough':
+      return svg(DOUGH(prep));
+    case 'steak':
+      return svg(STEAK(prep));
   }
 }
-
 const PLATE = (dirty: boolean): string =>
   `<g stroke="${O}" stroke-width="2.5"><ellipse cx="24" cy="27" rx="21" ry="14" fill="#ffffff"/><ellipse cx="24" cy="26" rx="13" ry="8" fill="#eef1f5"/>${
     dirty ? `<path d="M14 24c4-4 8 2 12-2s8 2 8 4-6 6-12 4-10 0-8-4z" fill="#8a6b3f" stroke="none" opacity=".85"/><circle cx="36" cy="14" r="2" fill="#8a6b3f" stroke="none"/>` : ''
@@ -62,6 +82,12 @@ const CHEESEBURGER = `<g stroke="${O}" stroke-width="2.5"><rect x="6" y="37" wid
 
 const POT = `<g stroke="${O}" stroke-width="2.5"><rect x="2" y="16" width="8" height="5" rx="2.5" fill="#6b7785"/><rect x="38" y="16" width="8" height="5" rx="2.5" fill="#6b7785"/><path d="M8 14h32v20a8 8 0 0 1-8 8H16a8 8 0 0 1-8-8z" fill="#8a97a6"/><rect x="6" y="10" width="36" height="6" rx="3" fill="#b4bfcb"/><path d="M14 24v10" stroke="#d6dde5" stroke-width="3" fill="none"/></g>`;
 
+const PIZZA = `<g stroke="${O}" stroke-width="2.5"><circle cx="24" cy="25" r="19" fill="#e0a040"/><circle cx="24" cy="25" r="15" fill="#e8412f"/><path d="M12 20c4-6 20-8 25 2 3 6-1 13-8 16-9 3-19-4-17-18z" fill="#ffd23f"/><circle cx="19" cy="22" r="3.4" fill="#c42b2b"/><circle cx="30" cy="27" r="3.4" fill="#c42b2b"/><circle cx="22" cy="32" r="3" fill="#c42b2b"/><circle cx="31" cy="19" r="2.8" fill="#c42b2b"/><path d="M24 24c3-4 7-3 7 0-3 2-6 3-7 0z" fill="#4cae3a" stroke-width="2"/></g>`;
+
+const STEAK_DISH = `${PLATE(false)}<g transform="translate(9 9) scale(.62)">${STEAK('cooked')}</g>`;
+
+const TABLE = `<g stroke="${O}" stroke-width="2.5"><ellipse cx="24" cy="18" rx="19" ry="9" fill="#d6a76a"/><ellipse cx="24" cy="16" rx="14" ry="5" fill="#e8c28a" stroke="none"/><path d="M10 22v18M38 22v18M24 27v14" fill="none" stroke-width="4"/></g>`;
+const CUSTOMER = `<g stroke="${O}" stroke-width="2.5"><path d="M8 44c0-10 7-16 16-16s16 6 16 16z" fill="#5aa9e6"/><circle cx="24" cy="16" r="10" fill="#ffd9b0"/><path d="M14 14c1-8 19-8 20 0-5-3-15-3-20 0z" fill="#6b4226"/><circle cx="20" cy="17" r="1.4" fill="${O}" stroke="none"/><circle cx="28" cy="17" r="1.4" fill="${O}" stroke="none"/><path d="M20 21c2 2 6 2 8 0" fill="none" stroke-width="2"/></g>`;
 export function getRecipeIcon(recipeId: RecipeId): string {
   switch (recipeId) {
     case 'salad':
@@ -72,6 +98,10 @@ export function getRecipeIcon(recipeId: RecipeId): string {
       return svg(SOUP);
     case 'cheeseburger':
       return svg(CHEESEBURGER);
+    case 'steak':
+      return svg(STEAK_DISH);
+    case 'pizza':
+      return svg(PIZZA);
   }
 }
 
@@ -157,6 +187,11 @@ export const ICONS = {
   burger: svg(BURGER),
   soup: svg(SOUP),
   cheeseburger: svg(CHEESEBURGER),
+  steak: svg(STEAK_DISH),
+  pizza: svg(PIZZA),
+  dough: svg(DOUGH('raw')),
+  table: svg(TABLE),
+  customer: svg(CUSTOMER),
   pot: svg(POT),
   soundOn: svg(SOUND_ON),
   soundOff: svg(SOUND_OFF),
@@ -214,3 +249,4 @@ export const ACTION_LABELS: Record<ActionContext, string> = {
   TRASH: 'ÇÖP',
   PLATE: 'TABAKLA',
 };
+

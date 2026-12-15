@@ -9,7 +9,7 @@ import type {
   UpgradeDefinition,
   UpgradeId,
 } from '../types/game';
-import { LEVELS, getLevel, validateCustomLayout } from './levels';
+import { LAYOUT_HEIGHT, LAYOUT_WIDTH, LEVELS, getLevel, validateCustomLayout } from './levels';
 
 export const UPGRADES: UpgradeDefinition[] = [
   {
@@ -129,6 +129,8 @@ export function normalizeCustomization(raw: unknown): RestaurantCustomization {
       if (!Number.isInteger(levelId) || levelId < 1 || levelId > LEVELS.length) continue;
       if (!Array.isArray(v) || !v.every((row) => typeof row === 'string')) continue;
       const layout = v as string[];
+      // Old 10x7 (pre dining-room) layouts are dropped cleanly; only 12x9 maps are kept.
+      if (layout.length !== LAYOUT_HEIGHT || layout.some((row) => row.length !== LAYOUT_WIDTH)) continue;
       const level = getLevel(levelId);
       if (validateCustomLayout(layout, level).valid) {
         d.customLayouts[levelId] = [...layout];
