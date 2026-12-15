@@ -1,4 +1,6 @@
 ﻿import type {
+  ApplianceDefinition,
+  ApplianceId,
   ChefColorId,
   ChefHatStyle,
   CoopLobbyState,
@@ -13,7 +15,7 @@
   UpgradeDefinition,
   UpgradeId,
 } from '../types/game';
-import { ICONS, getIngredientIcon, getRecipeIcon, getUpgradeIcon } from './icons';
+import { ICONS, getApplianceIcon, getIngredientIcon, getRecipeIcon, getUpgradeIcon } from './icons';
 
 export interface RecipeStep {
   icon: string;
@@ -155,45 +157,74 @@ export function buildMenuScreen(o: MenuOptions): HTMLElement {
   return root;
 }
 
+export type ShopTab = 'upgrades' | 'appliances';
+
 export interface ShopOptions {
+  tab: ShopTab;
   progress: PlayerProgress;
   upgrades: UpgradeDefinition[];
+  appliances: ApplianceDefinition[];
+  onTabChange: (tab: ShopTab) => void;
   onBuy: (id: UpgradeId) => void;
+  onBuyAppliance: (id: ApplianceId) => void;
   onBack: () => void;
 }
 
 export function buildShopScreen(o: ShopOptions): HTMLElement {
-  const cards = o.upgrades
-    .map((u) => {
-      const lvl = o.progress.upgrades[u.id] ?? 0;
-      const maxed = lvl >= u.maxLevel;
-      const cost = maxed ? 0 : u.costs[lvl];
-      const can = !maxed && o.progress.coins >= cost;
-      let dots = '';
-      for (let i = 0; i < u.maxLevel; i++) dots += `<span class="dot${i < lvl ? ' on' : ''}"></span>`;
-      const effect = maxed ? u.effectLabels[lvl - 1] : `Sonraki: ${u.effectLabels[lvl]}`;
-      return `<div class="up-card">
-        <div class="up-ico">${getUpgradeIcon(u.id)}</div>
-        <div class="up-name">${u.name}</div>
-        <div class="up-desc">${u.description}</div>
-        <div class="up-dots">${dots}</div>
-        <div class="up-effect">${effect}</div>
-        <button type="button" class="small-btn buy${maxed ? ' maxed' : ''}" data-id="${u.id}" ${can ? '' : 'disabled'}>
-          ${maxed ? '<span>MAKS</span>' : `<i class="ico sm">${ICONS.coin}</i><span>${cost}</span>`}
-        </button>
-      </div>`;
-    })
-    .join('');
+  const isApps = o.tab === 'appliances';
+  const cards = isApps
+    ? o.appliances
+        .map((a) => {
+          const owned = o.progress.ownedAppliances?.[a.id] ?? 0;
+          const can = o.progress.coins >= a.cost;
+          return `<div class="up-card app-card">
+            <div class="up-ico">${getApplianceIcon(a.id)}</div>
+            <div class="up-name">${escapeHtml(a.name)}</div>
+            <div class="up-desc">${escapeHtml(a.description)}</div>
+            <div class="app-owned">Sahip: <b>${owned}</b></div>
+            <button type="button" class="small-btn buy app-buy" data-app="${a.id}" ${can ? '' : 'disabled'}>
+              <i class="ico sm">${ICONS.coin}</i><span>${a.cost}</span>
+            </button>
+          </div>`;
+        })
+        .join('')
+    : o.upgrades
+        .map((u) => {
+          const lvl = o.progress.upgrades[u.id] ?? 0;
+          const maxed = lvl >= u.maxLevel;
+          const cost = maxed ? 0 : u.costs[lvl];
+          const can = !maxed && o.progress.coins >= cost;
+          let dots = '';
+          for (let i = 0; i < u.maxLevel; i++) dots += `<span class="dot${i < lvl ? ' on' : ''}"></span>`;
+          const effect = maxed ? u.effectLabels[lvl - 1] : `Sonraki: ${u.effectLabels[lvl]}`;
+          return `<div class="up-card">
+            <div class="up-ico">${getUpgradeIcon(u.id)}</div>
+            <div class="up-name">${u.name}</div>
+            <div class="up-desc">${u.description}</div>
+            <div class="up-dots">${dots}</div>
+            <div class="up-effect">${effect}</div>
+            <button type="button" class="small-btn buy up-buy${maxed ? ' maxed' : ''}" data-id="${u.id}" ${can ? '' : 'disabled'}>
+              ${maxed ? '<span>MAKS</span>' : `<i class="ico sm">${ICONS.coin}</i><span>${cost}</span>`}
+            </button>
+          </div>`;
+        })
+        .join('');
   const root = make(
-    'menu-card screen wide',
+    'menu-card screen wide shop-screen',
     `<div class="scr-top">
-        <div class="menu-title"><i class="ico chef">${ICONS.shop}</i><h1>Yükseltmeler</h1></div>
+        <div class="menu-title"><i class="ico chef">${ICONS.shop}</i><h1>Mağaza</h1></div>
+        <div class="shop-tabs">
+          <button type="button" class="des-tab${!isApps ? ' sel' : ''}" data-stab="upgrades"><i class="ico sm">${ICONS.star}</i><span>Yükseltmeler</span></button>
+          <button type="button" class="des-tab${isApps ? ' sel' : ''}" data-stab="appliances"><i class="ico sm">${ICONS.conveyor}</i><span>Otomasyon Planları</span></button>
+        </div>
         <div class="scr-tools"><div class="pill"><i class="ico">${ICONS.coin}</i><span>${Math.round(o.progress.coins)}</span></div></div>
       </div>
-      <div class="up-row">${cards}</div>
+      <div class="up-row${isApps ? ' app-row' : ''}">${cards}</div>
       <button type="button" class="big-btn back-btn" data-act="back"><i class="ico">${ICONS.back}</i><span>Geri</span></button>`,
   );
-  on(root, '.buy', (e) => o.onBuy(e.dataset.id as UpgradeId));
+  on(root, '[data-stab]', (e) => o.onTabChange(e.dataset.stab as ShopTab));
+  on(root, '.up-buy', (e) => o.onBuy(e.dataset.id as UpgradeId));
+  on(root, '.app-buy', (e) => o.onBuyAppliance(e.dataset.app as ApplianceId));
   on(root, '[data-act="back"]', () => o.onBack());
   return root;
 }
@@ -495,13 +526,20 @@ export interface DesignerOptions {
   tab: DesignTab;
   levelId: number;
   levels: LevelDefinition[];
+  appliances: ApplianceDefinition[];
   progress: PlayerProgress;
   selectedLabel: string | null;
   errorMessage: string | null;
+  selectedCanRotate: boolean;
+  selectedCanRemove: boolean;
+  placementAppliance: ApplianceId | null;
   onTabChange: (tab: DesignTab) => void;
   onLevelChange: (levelId: number) => void;
   onUpdateCustomization: (patch: Partial<RestaurantCustomization>) => void;
   onResetLayout: (levelId: number) => void;
+  onSelectPlacementAppliance: (id: ApplianceId | null) => void;
+  onRotateSelectedConveyor: () => void;
+  onRemoveSelectedAppliance: () => void;
   onClose: () => void;
 }
 
@@ -554,13 +592,38 @@ export function buildDesignerScreen(o: DesignerOptions): HTMLElement {
 
   let bodyHtml = '';
   if (o.tab === 'layout') {
-    const hint = o.selectedLabel
-      ? `Seçili: <b>${escapeHtml(o.selectedLabel)}</b> &middot; 2. karoya dokun`
-      : 'Yer değiştirmek için 3D mutfakta 2 karoya dokun';
+    const activeApp = o.placementAppliance ? o.appliances.find((a) => a.id === o.placementAppliance) : null;
+    const hintIcon = o.placementAppliance ? getApplianceIcon(o.placementAppliance) : ICONS.swap;
+    const hint = o.placementAppliance
+      ? `<b>${escapeHtml(activeApp?.name ?? o.placementAppliance)}</b> &middot; Yerleştirmek için boş tezgâha dokun`
+      : o.selectedLabel
+        ? `Seçili: <b>${escapeHtml(o.selectedLabel)}</b> &middot; 2. karoya dokun`
+        : 'Yer değiştirmek için 3D mutfakta 2 karoya dokun';
     const err = o.errorMessage ? `<span class="des-err">${escapeHtml(o.errorMessage)}</span>` : '';
-    bodyHtml = `<div class="des-bar des-bottom">
-      <div class="des-hint"><i class="ico sm">${ICONS.swap}</i><span class="des-hint-txt">${hint}</span>${err}</div>
-      <button type="button" class="small-btn reset-btn" data-act="reset"><i class="ico sm">${ICONS.reset}</i><span>Varsayılana Sıfırla</span></button>
+    const rotateBtn = o.selectedCanRotate
+      ? `<button type="button" class="small-btn rotate-btn" data-act="rotate-conv"><i class="ico sm">${ICONS.rotate}</i><span>Döndür</span></button>`
+      : '';
+    const removeBtn = o.selectedCanRemove
+      ? `<button type="button" class="small-btn remove-btn" data-act="remove-app"><i class="ico sm">${ICONS.remove}</i><span>Kaldır</span></button>`
+      : '';
+    const palettePills = o.appliances
+      .map((a) => {
+        const count = o.progress.ownedAppliances?.[a.id] ?? 0;
+        const active = o.placementAppliance === a.id;
+        const disabled = count <= 0 && !active;
+        return `<button type="button" class="bp-pill${active ? ' sel' : ''}${count <= 0 ? ' empty' : ''}" data-bp="${a.id}" ${disabled ? 'disabled' : ''} title="${escapeHtml(a.description)}">
+          <i class="ico sm">${getApplianceIcon(a.id)}</i>
+          <span class="bp-name">${escapeHtml(a.name)}</span>
+          <span class="bp-cnt">${count}</span>
+        </button>`;
+      })
+      .join('');
+    bodyHtml = `<div class="des-bar des-bottom des-bottom-col">
+      <div class="des-bottom-top">
+        <div class="des-hint"><i class="ico sm">${hintIcon}</i><span class="des-hint-txt">${hint}</span>${err}</div>
+        <div class="des-actions">${rotateBtn}${removeBtn}<button type="button" class="small-btn reset-btn" data-act="reset"><i class="ico sm">${ICONS.reset}</i><span>Sıfırla</span></button></div>
+      </div>
+      <div class="des-palette"><span class="des-pal-lbl">Alet Çantası</span><div class="bp-list">${palettePills}</div></div>
     </div>`;
   } else if (o.tab === 'decor') {
     const themes = THEME_CHOICES.map(
@@ -611,6 +674,12 @@ export function buildDesignerScreen(o: DesignerOptions): HTMLElement {
 
   on(root, '[data-act="close"]', () => o.onClose());
   on(root, '[data-act="reset"]', () => o.onResetLayout(o.levelId));
+  on(root, '[data-act="rotate-conv"]', () => o.onRotateSelectedConveyor());
+  on(root, '[data-act="remove-app"]', () => o.onRemoveSelectedAppliance());
+  on(root, '.bp-pill', (e) => {
+    const id = e.dataset.bp as ApplianceId;
+    o.onSelectPlacementAppliance(o.placementAppliance === id ? null : id);
+  });
   on(root, '.des-tab', (e) => o.onTabChange(e.dataset.tab as DesignTab));
   on(root, '.des-lvl', (e) => o.onLevelChange(Number(e.dataset.lvl)));
   on(root, '[data-theme]', (e) => o.onUpdateCustomization({ themeOverride: e.dataset.theme as FloorTheme | 'level' }));

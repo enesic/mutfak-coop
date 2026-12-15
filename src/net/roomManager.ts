@@ -137,6 +137,8 @@ export function hydrateGameState(raw: unknown): GameState {
       targetStationId: p.targetStationId ?? null,
       actionContext: p.actionContext ?? 'NONE',
       isWorking: Boolean(p.isWorking),
+      dashTimer: typeof p.dashTimer === 'number' && Number.isFinite(p.dashTimer) ? p.dashTimer : 0,
+      dashCooldown: typeof p.dashCooldown === 'number' && Number.isFinite(p.dashCooldown) ? p.dashCooldown : 0,
     };
   }
 
@@ -313,12 +315,15 @@ export class RoomManager {
 
   // Guest -> Host input state
   private guestActionSeq = 0;
+  private guestDashSeq = 0;
   private lastInputSentAt = 0;
-  private lastSentInput: { moveX: number; moveZ: number; actionHeld: boolean; actionSeq: number } | null = null;
+  private lastSentInput: { moveX: number; moveZ: number; actionHeld: boolean; actionSeq: number; dashSeq: number } | null =
+    null;
 
   // Host receiving guest input
   private latestGuestPacket: NetworkInputPacket | null = null;
   private lastConsumedActionSeq = 0;
+  private lastConsumedDashSeq = 0;
 
   constructor(options: RoomManagerOptions = {}) {
     this.transport = options.transport ?? (isFirebaseConfigured() ? 'firebase' : 'local');
@@ -458,6 +463,7 @@ export class RoomManager {
             moveZ: Number.isFinite(pkt.moveZ) ? pkt.moveZ : 0,
             actionSeq: typeof pkt.actionSeq === 'number' ? pkt.actionSeq : 0,
             actionHeld: Boolean(pkt.actionHeld),
+            dashSeq: typeof pkt.dashSeq === 'number' ? pkt.dashSeq : 0,
             ts: typeof pkt.ts === 'number' ? pkt.ts : 0,
           };
         }
@@ -674,6 +680,7 @@ export class RoomManager {
 
     // Prevent stale clicks from previous shifts from firing on frame 0
     this.lastConsumedActionSeq = this.latestGuestPacket?.actionSeq ?? 0;
+    this.lastConsumedDashSeq = this.latestGuestPacket?.dashSeq ?? 0;
     this.pendingSfx = [];
 
     this.lobby.status = 'playing';
@@ -743,6 +750,9 @@ export class RoomManager {
     if (input.actionPressed) {
       this.guestActionSeq += 1;
     }
+    if (input.dashPressed) {
+      this.guestDashSeq += 1;
+    }
 
     const moveX = Math.round((Number.isFinite(input.moveX) ? input.moveX : 0) * 1000) / 1000;
     const moveZ = Math.round((Number.isFinite(input.moveZ) ? input.moveZ : 0) * 1000) / 1000;
@@ -751,12 +761,14 @@ export class RoomManager {
 
     const prev = this.lastSentInput;
     const seqChanged = !prev || this.guestActionSeq !== prev.actionSeq;
+    const dashSeqChanged = !prev || this.guestDashSeq !== prev.dashSeq;
     const heldChanged = !prev || actionHeld !== prev.actionHeld;
     const moveChanged = !prev || Math.abs(moveX - prev.moveX) > 0.005 || Math.abs(moveZ - prev.moveZ) > 0.005;
     const stoppedNow = prev !== null && (prev.moveX !== 0 || prev.moveZ !== 0) && moveX === 0 && moveZ === 0;
     const startedNow = prev !== null && prev.moveX === 0 && prev.moveZ === 0 && (moveX !== 0 || moveZ !== 0);
 
-    const immediate = input.actionPressed || seqChanged || heldChanged || stoppedNow || startedNow;
+    const immediate =
+      input.actionPressed || input.dashPressed || seqChanged || dashSeqChanged || heldChanged || stoppedNow || startedNow;
     if (!immediate) {
       if (!moveChanged) return;
       if (now - this.lastInputSentAt < INPUT_SEND_INTERVAL_MS) return;
@@ -767,10 +779,17 @@ export class RoomManager {
       moveZ,
       actionSeq: this.guestActionSeq,
       actionHeld,
+      dashSeq: this.guestDashSeq,
       ts: now,
     };
 
-    this.lastSentInput = { moveX, moveZ, actionHeld, actionSeq: this.guestActionSeq };
+    this.lastSentInput = {
+      moveX,
+      moveZ,
+      actionHeld,
+      actionSeq: this.guestActionSeq,
+      dashSeq: this.guestDashSeq,
+    };
     this.lastInputSentAt = now;
 
     if (this.transport === 'firebase' && this.db && this.activeRoomPath) {
@@ -794,12 +813,19 @@ export class RoomManager {
     if (actionPressed) {
       this.lastConsumedActionSeq = pkt.actionSeq;
     }
-    return {
+    const dashSeq = pkt.dashSeq ?? 0;
+    const dashPressed = dashSeq > this.lastConsumedDashSeq;
+    if (dashPressed) {
+      this.lastConsumedDashSeq = dashSeq;
+    }
+    const out: PlayerInput = {
       moveX: pkt.moveX,
       moveZ: pkt.moveZ,
       actionPressed,
       actionHeld: pkt.actionHeld,
     };
+    if (dashPressed) out.dashPressed = true;
+    return out;
   }
 
   async leaveRoom(): Promise<void> {
@@ -836,10 +862,12 @@ export class RoomManager {
     this.lastReceivedStateSeq = 0;
     this.pendingSfx = [];
     this.guestActionSeq = 0;
+    this.guestDashSeq = 0;
     this.lastInputSentAt = 0;
     this.lastSentInput = null;
     this.latestGuestPacket = null;
     this.lastConsumedActionSeq = 0;
+    this.lastConsumedDashSeq = 0;
     this.localGuestPeerId = null;
     this.lastSentSnapshot = null;
   }

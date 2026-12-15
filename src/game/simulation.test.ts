@@ -8,7 +8,18 @@ import type {
   PotItem,
   StationState,
 } from '../types/game';
-import { LEVELS, getLevel, swapLayoutTiles, validateCustomLayout, validateLevel } from './levels';
+import {
+  APPLIANCE_CHAR_MAP,
+  LEVELS,
+  getApplianceIdFromChar,
+  getLevel,
+  placeApplianceOnLayout,
+  removeApplianceFromLayout,
+  rotateConveyorOnLayout,
+  swapLayoutTiles,
+  validateCustomLayout,
+  validateLevel,
+} from './levels';
 import {
   RECIPES,
   RECIPE_IDS,
@@ -28,11 +39,16 @@ import {
 import {
   BURN_TIME,
   CHOP_TIME,
+  CONVEYOR_TIME,
   COOK_TIME,
   CUSTOMER_EAT_TIME,
   CUSTOMER_SPAWN_INTERVAL,
+  DASH_COOLDOWN,
+  DASH_DURATION,
+  DISHWASHER_WASH_TIME,
   GRID_HEIGHT,
   GRID_WIDTH,
+  MIXER_CHOP_TIME,
   POT_COOK_TIME,
   WASH_TIME,
   applyCustomizationPreview,
@@ -43,7 +59,9 @@ import {
   stepSimulation,
 } from './simulation';
 import {
+  APPLIANCES,
   UPGRADES,
+  buyAppliance,
   buyUpgrade,
   createDefaultCustomization,
   createDefaultProgress,
@@ -53,7 +71,7 @@ import {
   recordShiftResult,
   saveProgress,
 } from './upgrades';
-import { hydrateGameState, sanitizeForFirebase } from '../net/roomManager';
+import { RoomManager, createMemoryBus, hydrateGameState, sanitizeForFirebase } from '../net/roomManager';
 
 const DT = 1 / 60;
 const IDLE: PlayerInput = { moveX: 0, moveZ: 0, actionPressed: false, actionHeld: false };
@@ -1113,5 +1131,336 @@ describe('custom layouts, customization & preview', () => {
     // Firebase object map representation
     stripped.customers = { '0': c };
     expect(hydrateGameState(stripped).customers).toEqual([c]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('Phase 5B: dash, automation appliances & blueprint shop', () => {
+  it('starter automation appliances exist on Levels 4 and 5', () => {
+    const lvl4 = createInitialState(4);
+    expect(lvl4.stations.filter((st) => st.type === 'mixer')).toHaveLength(1);
+    const lvl5 = createInitialState(5);
+    expect(lvl5.stations.filter((st) => st.type === 'safety_hob')).toHaveLength(1);
+    expect(lvl5.stations.filter((st) => st.type === 'dishwasher')).toHaveLength(1);
+  });
+
+  it('dash bursts at 2.4x speed (with input or facing dir), emits dash SFX, and enforces cooldown', () => {
+    const s = createInitialState(1);
+    startGame(s);
+    const p = p1(s);
+    p.x = 5.5;
+    p.z = 5.5;
+    p.rotY = Math.PI / 2; // facing +X
+
+    // Dash with neutral joystick -> moves along facing direction (+X) at 2.4x speed
+    drainSfxQueue(s);
+    step(s, { dashPressed: true }, 0.05);
+    expect(drainSfxQueue(s)).toContain('dash');
+    expect(p.x).toBeCloseTo(5.5 + 3.8 * 2.4 * 0.05, 2);
+    expect(p.dashTimer).toBeCloseTo(DASH_DURATION - 0.05, 5);
+    expect(p.dashCooldown).toBeCloseTo(DASH_COOLDOWN, 5);
+
+    // Pressing dash during cooldown does nothing & does not emit SFX
+    drainSfxQueue(s);
+    const prevTimer = p.dashTimer!;
+    step(s, { dashPressed: true }, 0.05);
+    expect(drainSfxQueue(s)).not.toContain('dash');
+    expect(p.dashTimer).toBeLessThan(prevTimer);
+
+    // Finish dash burst -> back to normal speed
+    idle(s, DASH_DURATION, 0.05);
+    expect(p.dashTimer).toBe(0);
+    const xAfterDash = p.x;
+    step(s, { moveX: 1 }, 0.05);
+    expect(p.x - xAfterDash).toBeCloseTo(3.8 * 0.05, 2);
+
+    // Wait out full cooldown -> dash works again in explicit move direction
+    idle(s, DASH_COOLDOWN + 0.05, 0.05);
+    expect(p.dashCooldown).toBe(0);
+    const zBefore = p.z;
+    drainSfxQueue(s);
+    step(s, { moveZ: -1, dashPressed: true }, 0.05);
+    expect(drainSfxQueue(s)).toContain('dash');
+    expect(zBefore - p.z).toBeCloseTo(3.8 * 2.4 * 0.05, 2);
+  });
+
+  it('syncs guest dashPressed via dashSeq as a single-frame rising edge in RoomManager', async () => {
+    const bus = createMemoryBus();
+    let clock = 2000;
+    const host = new RoomManager({ transport: 'local', channelFactory: bus, now: () => clock });
+    const guest = new RoomManager({ transport: 'local', channelFactory: bus, now: () => clock });
+
+    const code = await host.createRoom(1);
+    expect(await guest.joinRoom(code)).toBe(true);
+
+    guest.sendGuestInput({ moveX: 1, moveZ: 0, actionPressed: false, actionHeld: false, dashPressed: true });
+    const t1 = host.consumeGuestInput();
+    expect(t1.dashPressed).toBe(true);
+    expect(t1.moveX).toBe(1);
+
+    // Next tick before another dash tap: dashPressed must not re-fire
+    const t2 = host.consumeGuestInput();
+    expect(t2.dashPressed).toBeFalsy();
+
+    // Another dash tap fires immediately even inside throttle window
+    clock += 10;
+    guest.sendGuestInput({ moveX: 1, moveZ: 0, actionPressed: false, actionHeld: false, dashPressed: true });
+    expect(host.consumeGuestInput().dashPressed).toBe(true);
+    expect(host.consumeGuestInput().dashPressed).toBeFalsy();
+  });
+
+  it('safety_hob cooks ingredients and soup pots like stove but NEVER warns or burns', () => {
+    const s = createInitialState(5);
+    startGame(s);
+    const hob = stationOf(s, 'safety_hob');
+
+    // 1) Raw meat -> steak:cooked, never burns
+    p1(s).carrying = ing('meat', 'raw');
+    expect(contextAt(s, hob)).toBe('COOK');
+    step(s, { actionPressed: true });
+    expect(hob.item).toEqual(ing('meat', 'raw'));
+
+    drainSfxQueue(s);
+    idle(s, COOK_TIME + 0.1);
+    expect(hob.item).toEqual(ing('steak', 'cooked'));
+    expect(hob.isWarning).toBe(false);
+    expect(hob.burnProgress).toBe(0);
+    expect(drainSfxQueue(s)).toContain('cook_done');
+
+    // Wait 3x BURN_TIME -> still cooked, never warning, never burnt!
+    drainSfxQueue(s);
+    idle(s, BURN_TIME * 3);
+    expect(hob.item).toEqual(ing('steak', 'cooked'));
+    expect(hob.isWarning).toBe(false);
+    expect(hob.burnProgress).toBe(0);
+    expect(drainSfxQueue(s)).not.toContain('burn');
+
+    // 2) Soup pot on safety_hob -> cooks and never burns
+    hob.item = { kind: 'pot', ingredient: 'tomato', count: 3, maxCount: 3, prep: 'raw' };
+    hob.progress = 0;
+    drainSfxQueue(s);
+    idle(s, POT_COOK_TIME + 0.1);
+    expect((hob.item as PotItem).prep).toBe('cooked');
+    expect(hob.isWarning).toBe(false);
+    expect(drainSfxQueue(s)).toContain('cook_done');
+
+    idle(s, BURN_TIME * 2);
+    expect((hob.item as PotItem).prep).toBe('cooked');
+    expect(hob.isWarning).toBe(false);
+    expect(hob.burnProgress).toBe(0);
+  });
+
+  it('auto-mixer automatically chops raw ingredients without a chef and allows direct plating', () => {
+    const s = createInitialState(4);
+    startGame(s);
+    const mixer = stationOf(s, 'mixer');
+
+    p1(s).carrying = ing('tomato', 'raw');
+    expect(contextAt(s, mixer)).toBe('CHOP');
+    step(s, { actionPressed: true });
+    expect(p1(s).carrying).toBeNull();
+    expect(mixer.item).toEqual(ing('tomato', 'raw'));
+
+    // Walk away / idle — mixer works automatically without chef holding action
+    p1(s).x = 5.5;
+    p1(s).z = 5.5;
+    drainSfxQueue(s);
+    idle(s, MIXER_CHOP_TIME - 0.3);
+    expect(mixer.isActive).toBe(true);
+    expect((mixer.item as IngredientItem).prep).toBe('raw');
+    idle(s, 0.4);
+    expect(mixer.item).toEqual(ing('tomato', 'chopped'));
+    expect(mixer.isActive).toBe(false);
+    expect(mixer.progress).toBe(0);
+    expect(drainSfxQueue(s)).toContain('chop');
+
+    // Plate directly from mixer
+    p1(s).carrying = plate();
+    expect(contextAt(s, mixer)).toBe('PLATE');
+    step(s, { actionPressed: true });
+    expect((p1(s).carrying as PlateItem).contents).toEqual([{ ingredient: 'tomato', prep: 'chopped' }]);
+    expect(mixer.item).toBeNull();
+  });
+
+  it('dishwasher automatically washes dirty plates into clean plates ready to grab', () => {
+    const s = createInitialState(5);
+    startGame(s);
+    const dw = stationOf(s, 'dishwasher');
+
+    p1(s).carrying = plate([], true);
+    expect(contextAt(s, dw)).toBe('WASH');
+    step(s, { actionPressed: true });
+    expect(p1(s).carrying).toBeNull();
+    expect(dw.item).toEqual(plate([], true));
+
+    // Walk away / idle — dishwasher washes automatically
+    p1(s).x = 5.5;
+    p1(s).z = 5.5;
+    drainSfxQueue(s);
+    idle(s, DISHWASHER_WASH_TIME - 0.3);
+    expect(dw.isActive).toBe(true);
+    expect((dw.item as PlateItem).dirty).toBe(true);
+    idle(s, 0.4);
+    expect(dw.item).toEqual(plate([], false));
+    expect(dw.isActive).toBe(false);
+    expect(dw.progress).toBe(0);
+    expect(drainSfxQueue(s)).toContain('wash_done');
+    expect(s.events.some((e) => e.type === 'plate_washed')).toBe(true);
+
+    // Chef picks up the clean plate
+    expect(contextAt(s, dw)).toBe('PICK_UP');
+    step(s, { actionPressed: true });
+    expect(p1(s).carrying).toEqual(plate([], false));
+    expect(dw.item).toBeNull();
+  });
+
+  it('conveyor pushes items, holds when blocked, trashes into trash, and chains mixer -> conveyor -> safety_hob -> conveyor -> counter', () => {
+    // Build a custom Level 3 layout with a full automation line on row 3 (divider):
+    // (0,3)=Z (mixer), (1,3)=> (conv1), (2,3)=F (safety_hob), (3,3)=> (conv2), (4,3)=# (counter)
+    // and on row 5: (9,5)=H (dishwasher), (10,5)=> (conv3), (11,5)=# (counter) -> wait, let's place on row 3 right side too:
+    // (7,3)=H (dishwasher), (8,3)=> (conv3), (9,3)=# (counter)
+    const lvl3 = getLevel(3);
+    const custom = [...lvl3.layout];
+    custom[3] = 'Z>F>#..H>###';
+    expect(validateCustomLayout(custom, lvl3)).toEqual({ valid: true });
+
+    const customCust = { customLayouts: { 3: custom } };
+    const s = createInitialState(3, undefined, customCust);
+    startGame(s, 3, undefined, customCust);
+
+    const mixer = at(s, 0, 3);
+    const conv1 = at(s, 1, 3);
+    const hob = at(s, 2, 3);
+    const conv2 = at(s, 3, 3);
+    const outCounter = at(s, 4, 3);
+    const dw = at(s, 7, 3);
+    const conv3 = at(s, 8, 3);
+    const plateCounter = at(s, 9, 3);
+
+    expect(mixer.type).toBe('mixer');
+    expect(conv1.type).toBe('conveyor');
+    expect(conv1.dir).toBe(0);
+    expect(hob.type).toBe('safety_hob');
+    expect(conv2.type).toBe('conveyor');
+    expect(outCounter.type).toBe('counter');
+
+    // Drop raw meat onto mixer — should auto-chop -> pull onto conv1 -> push onto safety_hob -> cook -> pull onto conv2 -> push onto outCounter!
+    mixer.item = ing('meat', 'raw');
+
+    // After mixer finishes, conv1 pulls chopped meat
+    idle(s, MIXER_CHOP_TIME + 0.1);
+    expect(mixer.item).toBeNull();
+    expect(conv1.item).toEqual(ing('meat', 'chopped'));
+
+    // After conv1 transit, safety_hob receives chopped meat
+    idle(s, CONVEYOR_TIME + 0.1);
+    expect(conv1.item).toBeNull();
+    expect(hob.item).toEqual(ing('meat', 'chopped'));
+
+    // After safety_hob cooks, conv2 pulls cooked patty
+    idle(s, COOK_TIME + 0.1);
+    expect(hob.item).toBeNull();
+    expect(conv2.item).toEqual(ing('meat', 'cooked'));
+
+    // After conv2 transit, outCounter receives cooked patty!
+    idle(s, CONVEYOR_TIME + 0.1);
+    expect(conv2.item).toBeNull();
+    expect(outCounter.item).toEqual(ing('meat', 'cooked'));
+
+    // Blocked target: put another item on conv2 while outCounter is full -> holds at progress === 1 until cleared
+    conv2.item = ing('bun', 'raw');
+    idle(s, CONVEYOR_TIME + 0.2);
+    expect(conv2.item).toEqual(ing('bun', 'raw'));
+    expect(conv2.progress).toBe(1);
+    outCounter.item = null;
+    step(s, {}, 0.05);
+    expect(conv2.item).toBeNull();
+    expect(outCounter.item).toEqual(ing('bun', 'raw'));
+
+    // Dishwasher -> Conveyor -> Counter chain
+    dw.item = plate([], true);
+    idle(s, DISHWASHER_WASH_TIME + 0.1);
+    expect(dw.item).toBeNull();
+    expect(conv3.item).toEqual(plate([], false));
+    idle(s, CONVEYOR_TIME + 0.1);
+    expect(conv3.item).toBeNull();
+    expect(plateCounter.item).toEqual(plate([], false));
+
+    // Conveyor pointing into trash trashes the item
+    const trash = stationOf(s, 'trash');
+    const aboveTrash = at(s, trash.gx, trash.gz - 1);
+    aboveTrash.type = 'conveyor';
+    aboveTrash.dir = 1; // +Z South toward trash
+    aboveTrash.item = ing('lettuce', 'raw');
+    aboveTrash.progress = 0;
+    idle(s, CONVEYOR_TIME + 0.1);
+    expect(aboveTrash.item).toBeNull();
+  });
+
+  it('blueprint shop inventory, buyAppliance, layout edit helpers & validateCustomLayout automation checks', () => {
+    expect(APPLIANCES.map((a) => [a.id, a.cost])).toEqual([
+      ['conveyor', 60],
+      ['safety_hob', 110],
+      ['mixer', 120],
+      ['dishwasher', 130],
+    ]);
+
+    const p = createDefaultProgress();
+    expect(p.ownedAppliances).toEqual({ conveyor: 2, mixer: 1, dishwasher: 0, safety_hob: 0 });
+    expect(buyAppliance(p, 'conveyor')).toBe(false);
+
+    p.coins = 200;
+    expect(buyAppliance(p, 'conveyor')).toBe(true);
+    expect(p.coins).toBe(140);
+    expect(p.ownedAppliances.conveyor).toBe(3);
+
+    expect(buyAppliance(p, 'dishwasher')).toBe(true);
+    expect(p.coins).toBe(10);
+    expect(p.ownedAppliances.dishwasher).toBe(1);
+    expect(buyAppliance(p, 'safety_hob')).toBe(false);
+
+    // Legacy save migration gets default starter inventory
+    const migrated = normalizeProgress({ coins: 50, unlockedLevel: 2 });
+    expect(migrated.ownedAppliances).toEqual({ conveyor: 2, mixer: 1, dishwasher: 0, safety_hob: 0 });
+
+    // Layout helpers: place, rotate, remove
+    expect(APPLIANCE_CHAR_MAP).toEqual({ conveyor: '>', mixer: 'Z', dishwasher: 'H', safety_hob: 'F' });
+    expect(getApplianceIdFromChar('>')).toBe('conveyor');
+    expect(getApplianceIdFromChar('v')).toBe('conveyor');
+    expect(getApplianceIdFromChar('<')).toBe('conveyor');
+    expect(getApplianceIdFromChar('^')).toBe('conveyor');
+    expect(getApplianceIdFromChar('Z')).toBe('mixer');
+    expect(getApplianceIdFromChar('H')).toBe('dishwasher');
+    expect(getApplianceIdFromChar('F')).toBe('safety_hob');
+    expect(getApplianceIdFromChar('#')).toBeNull();
+
+    const lvl1 = getLevel(1);
+    // Cannot place on non-counter tile (floor at 4,4)
+    expect(placeApplianceOnLayout(lvl1.layout, 4, 4, 'conveyor')).toBeNull();
+    // Place conveyor on counter at (0, 3)
+    const placed = placeApplianceOnLayout(lvl1.layout, 0, 3, 'conveyor');
+    expect(placed).not.toBeNull();
+    expect(placed![3][0]).toBe('>');
+
+    // Rotate '>' -> 'v' -> '<' -> '^' -> '>'
+    const r1 = rotateConveyorOnLayout(placed!, 0, 3)!;
+    const r2 = rotateConveyorOnLayout(r1, 0, 3)!;
+    const r3 = rotateConveyorOnLayout(r2, 0, 3)!;
+    const r4 = rotateConveyorOnLayout(r3, 0, 3)!;
+    expect([r1[3][0], r2[3][0], r3[3][0], r4[3][0]]).toEqual(['v', '<', '^', '>']);
+    expect(rotateConveyorOnLayout(lvl1.layout, 0, 3)).toBeNull();
+
+    // Remove restores '#' and reports removed appliance
+    const removed = removeApplianceFromLayout(r2, 0, 3);
+    expect(removed).not.toBeNull();
+    expect(removed!.removed).toBe('conveyor');
+    expect(removed!.layout[3][0]).toBe('#');
+    expect(removeApplianceFromLayout(lvl1.layout, 0, 3)).toBeNull();
+
+    // validateCustomLayout recognizes safety_hob (F), mixer (Z), and dishwasher (H) as satisfying S, K, W
+    const automatedLvl1 = lvl1.layout.map((row) =>
+      row.replace(/K/g, 'Z').replace(/S/g, 'F').replace(/W/g, 'H'),
+    );
+    expect(validateCustomLayout(automatedLvl1, lvl1)).toEqual({ valid: true });
   });
 });

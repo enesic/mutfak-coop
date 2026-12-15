@@ -1,5 +1,7 @@
 ﻿import './styles.css';
 import type {
+  ApplianceDefinition,
+  ApplianceId,
   CoopLobbyState,
   GameEvent,
   CustomerState,
@@ -22,6 +24,7 @@ import {
   buildShopScreen,
   buildSummaryScreen,
   type DesignTab,
+  type ShopTab,
 } from './screens';
 
 type Projector = (x: number, y: number, z: number) => { x: number; y: number; visible: boolean };
@@ -30,6 +33,7 @@ export interface HUDCallbacks {
   onStartLevel: (levelId: number) => void;
   onRestart: () => void;
   onBuyUpgrade: (id: UpgradeId) => void;
+  onBuyAppliance: (id: ApplianceId) => void;
   onToggleSound: () => void;
   onBackToMenu: () => void;
   onCreateRoom: (levelId: number) => void;
@@ -41,6 +45,9 @@ export interface HUDCallbacks {
   onDesignLevelChange: (levelId: number) => void;
   onResetLevelLayout: (levelId: number) => void;
   onDesignModeChange: (active: boolean, tab: 'layout' | 'decor' | 'chefs', levelId: number) => void;
+  onSelectPlacementAppliance: (id: ApplianceId | null) => void;
+  onRotateSelectedConveyor: () => void;
+  onRemoveSelectedAppliance: () => void;
 }
 
 interface StationOverlay {
@@ -126,7 +133,7 @@ export class GameHUD {
       </div>
       <div class="hud-world"></div>
       <div class="hud-toasts"></div>
-      <div class="rotate-pill hidden"><i class="ico">${ICONS.rotate}</i><span>En iyi deneyim için telefonu yatay çevirin</span><button type="button" class="rotate-x" aria-label="Kapat">×</button></div>`;
+      <div class="rotate-pill hidden"><i class="ico">${ICONS.rotatePhone}</i><span>En iyi deneyim için telefonu yatay çevirin</span><button type="button" class="rotate-x" aria-label="Kapat">×</button></div>`;
     const q = <T extends HTMLElement>(s: string): T => hudRoot.querySelector(s) as T;
     this.ordersEl = q('.hud-orders');
     this.worldEl = q('.hud-world');
@@ -169,6 +176,7 @@ export class GameHUD {
     progress: PlayerProgress,
     levels: LevelDefinition[],
     upgrades: UpgradeDefinition[],
+    appliances: ApplianceDefinition[],
     coop: CoopLobbyState,
     project: Projector,
     fps: number,
@@ -176,6 +184,7 @@ export class GameHUD {
     this.progressRef = progress;
     this.levelsRef = levels;
     this.upgradesRef = upgrades;
+    this.appliancesRef = appliances;
     this.coopRef = coop;
     this.lastState = state;
     if (state.phase !== this.phase) {
@@ -272,7 +281,14 @@ export class GameHUD {
           const root = el('div', 'world-bar', '<div class="world-bar-fill"></div>');
           return { el: root, fill: root.firstChild as HTMLDivElement };
         });
-        const kind = s.type === 'cutting_board' ? 'chop' : s.type === 'stove' ? 'cook' : s.type === 'sink' ? 'wash' : 'chop';
+        const kind =
+          s.type === 'cutting_board' || s.type === 'mixer'
+            ? 'chop'
+            : s.type === 'stove' || s.type === 'safety_hob'
+              ? 'cook'
+              : s.type === 'sink' || s.type === 'dishwasher'
+                ? 'wash'
+                : 'chop';
         o.el.dataset.kind = kind;
         o.el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%)`;
         o.fill.style.width = `${s.progress * 100}%`;
@@ -366,6 +382,7 @@ export class GameHUD {
 
   private levelsRef: LevelDefinition[] = [];
   private upgradesRef: UpgradeDefinition[] = [];
+  private appliancesRef: ApplianceDefinition[] = [];
   private progressRef: PlayerProgress | null = null;
   private coopRef: CoopLobbyState | null = null;
 
@@ -393,10 +410,14 @@ export class GameHUD {
 
   private overlaySig = '';
   private recipeBookOpen = false;
+  private shopTab: ShopTab = 'upgrades';
   private designTab: DesignTab = 'layout';
   private designLevelId = 1;
   private designSelectedLabel: string | null = null;
   private designError: string | null = null;
+  private designCanRotate = false;
+  private designCanRemove = false;
+  private placementAppliance: ApplianceId | null = null;
 
   isRecipeBookOpen(): boolean {
     return this.recipeBookOpen || this.mode === 'recipes';
@@ -406,9 +427,18 @@ export class GameHUD {
     return this.mode === 'design' && this.designTab === 'layout';
   }
 
-  setDesignFeedback(selectedLabel: string | null, errorMessage: string | null): void {
+  setDesignFeedback(
+    selectedLabel: string | null,
+    errorMessage: string | null,
+    opts?: { canRotate?: boolean; canRemove?: boolean; placementAppliance?: ApplianceId | null },
+  ): void {
     this.designSelectedLabel = selectedLabel;
     this.designError = errorMessage;
+    this.designCanRotate = opts?.canRotate ?? false;
+    this.designCanRemove = opts?.canRemove ?? false;
+    if (opts && 'placementAppliance' in opts) {
+      this.placementAppliance = opts.placementAppliance ?? null;
+    }
     if (this.mode === 'design' && this.designTab === 'layout') {
       this.forceOverlay();
     }
@@ -433,15 +463,20 @@ export class GameHUD {
       state.phase,
       showInGameBook ? 'in_book' : this.mode,
       this.selectedLevel,
+      this.shopTab,
       this.designTab,
       this.designLevelId,
       this.designSelectedLabel ?? '',
       this.designError ?? '',
+      this.designCanRotate ? 1 : 0,
+      this.designCanRemove ? 1 : 0,
+      this.placementAppliance ?? '',
       progress.coins,
       progress.unlockedLevel,
       progress.soundEnabled ? 1 : 0,
       JSON.stringify(progress.levelStars),
       JSON.stringify(upg),
+      JSON.stringify(progress.ownedAppliances ?? {}),
       isDecorTab ? '__decor__' : cust?.restaurantName ?? '',
       cust?.themeOverride ?? '',
       cust?.counterStyle ?? '',
@@ -455,6 +490,7 @@ export class GameHUD {
       coop.errorMessage ?? '',
       state.phase === 'ended' ? `${state.levelId}:${state.score}:${state.tips}:${state.earnedStars}` : '',
       this.levelsRef.length,
+      this.appliancesRef.length,
     ].join('|');
     if (sig === this.overlaySig) return;
     this.overlaySig = sig;
@@ -478,42 +514,60 @@ export class GameHUD {
         tab: this.designTab,
         levelId: this.designLevelId,
         levels: this.levelsRef,
+        appliances: this.appliancesRef,
         progress,
         selectedLabel: this.designSelectedLabel,
         errorMessage: this.designError,
+        selectedCanRotate: this.designCanRotate,
+        selectedCanRemove: this.designCanRemove,
+        placementAppliance: this.placementAppliance,
         onTabChange: (tab) => {
           this.designTab = tab;
-          this.designSelectedLabel = null;
-          this.designError = null;
+          this.clearDesignSelection();
           this.callbacks.onDesignModeChange(true, tab, this.designLevelId);
           this.forceOverlay();
         },
         onLevelChange: (id) => {
           this.designLevelId = id;
-          this.designSelectedLabel = null;
-          this.designError = null;
+          this.clearDesignSelection();
           this.callbacks.onDesignLevelChange(id);
           this.callbacks.onDesignModeChange(true, this.designTab, id);
           this.forceOverlay();
         },
         onUpdateCustomization: (patch) => this.callbacks.onUpdateCustomization(patch),
         onResetLayout: (id) => {
-          this.designSelectedLabel = null;
-          this.designError = null;
+          this.clearDesignSelection();
           this.callbacks.onResetLevelLayout(id);
           this.forceOverlay();
         },
-        onClose: () => {
+        onSelectPlacementAppliance: (id) => {
+          this.placementAppliance = id;
           this.designSelectedLabel = null;
+          this.designCanRotate = false;
+          this.designCanRemove = false;
           this.designError = null;
+          this.callbacks.onSelectPlacementAppliance(id);
+          this.forceOverlay();
+        },
+        onRotateSelectedConveyor: () => this.callbacks.onRotateSelectedConveyor(),
+        onRemoveSelectedAppliance: () => this.callbacks.onRemoveSelectedAppliance(),
+        onClose: () => {
+          this.clearDesignSelection();
           this.setMode('main');
         },
       });
     } else if (this.mode === 'shop') {
       node = buildShopScreen({
+        tab: this.shopTab,
         progress,
         upgrades: this.upgradesRef,
+        appliances: this.appliancesRef,
+        onTabChange: (tab) => {
+          this.shopTab = tab;
+          this.forceOverlay();
+        },
         onBuy: (id) => this.callbacks.onBuyUpgrade(id),
+        onBuyAppliance: (id) => this.callbacks.onBuyAppliance(id),
         onBack: () => this.setMode('main'),
       });
     } else if (this.mode === 'coop') {
@@ -576,6 +630,17 @@ export class GameHUD {
   private selectedLevel = 1;
   private selectionInit = false;
   private lastState: GameState | null = null;
+
+  private clearDesignSelection(): void {
+    this.designSelectedLabel = null;
+    this.designError = null;
+    this.designCanRotate = false;
+    this.designCanRemove = false;
+    if (this.placementAppliance !== null) {
+      this.placementAppliance = null;
+      this.callbacks.onSelectPlacementAppliance(null);
+    }
+  }
 
   private setMode(m: 'main' | 'shop' | 'coop' | 'recipes' | 'design'): void {
     const prev = this.mode;

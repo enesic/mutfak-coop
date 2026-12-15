@@ -86,6 +86,7 @@ export class RenderAssets {
   public readonly cheeseWedge: THREE.ExtrudeGeometry;
   public readonly smokeCube: THREE.BoxGeometry;
   public readonly bubbleSphere: THREE.SphereGeometry;
+  public readonly safetyRingGeo: THREE.TorusGeometry;
   public readonly highlightEdgeX: THREE.BoxGeometry;
   public readonly highlightEdgeZ: THREE.BoxGeometry;
   public readonly highlightFill: THREE.PlaneGeometry;
@@ -128,8 +129,24 @@ export class RenderAssets {
   public readonly panIron: THREE.MeshLambertMaterial;
   public readonly steel: THREE.MeshLambertMaterial;
   public readonly steelDark: THREE.MeshLambertMaterial;
+  public readonly conveyorSteel: THREE.MeshLambertMaterial;
+  public readonly conveyorBelt: THREE.MeshLambertMaterial;
+  public readonly conveyorChevron: THREE.MeshLambertMaterial;
+  public readonly mixerWhite: THREE.MeshLambertMaterial;
+  public readonly mixerCobalt: THREE.MeshLambertMaterial;
+  public readonly mixerCobaltDark: THREE.MeshLambertMaterial;
+  public readonly dishwasherBody: THREE.MeshLambertMaterial;
+  public readonly dishwasherGlass: THREE.MeshLambertMaterial;
+  public readonly dishwasherGlassActive: THREE.MeshLambertMaterial;
+  public readonly dishwasherLedIdle: THREE.MeshLambertMaterial;
+  public readonly dishwasherLedActive: THREE.MeshLambertMaterial;
+  public readonly safetyHobBlue: THREE.MeshLambertMaterial;
+  public readonly safetyHobDark: THREE.MeshLambertMaterial;
+  public readonly safetyHobTrim: THREE.MeshLambertMaterial;
+  public readonly safetyShieldRing: THREE.MeshLambertMaterial;
   public readonly water: THREE.MeshLambertMaterial;
   public readonly bubble: THREE.MeshBasicMaterial;
+  public readonly dashDust: THREE.MeshBasicMaterial;
 
   public readonly awningRed: THREE.MeshLambertMaterial;
   public readonly awningCream: THREE.MeshLambertMaterial;
@@ -233,6 +250,9 @@ export class RenderAssets {
     this.cheeseWedge = this.trackGeo(createCheeseWedgeGeometry());
     this.smokeCube = this.trackGeo(new THREE.BoxGeometry(0.085, 0.085, 0.085));
     this.bubbleSphere = this.trackGeo(new THREE.SphereGeometry(0.055, 8, 6));
+    const safetyRing = new THREE.TorusGeometry(0.32, 0.03, 8, 20);
+    safetyRing.rotateX(Math.PI / 2);
+    this.safetyRingGeo = this.trackGeo(safetyRing);
 
     this.highlightEdgeX = this.trackGeo(new THREE.BoxGeometry(1.02, 0.04, 0.065));
     this.highlightEdgeZ = this.trackGeo(new THREE.BoxGeometry(0.065, 0.04, 0.92));
@@ -281,6 +301,46 @@ export class RenderAssets {
     this.panIron = this.lambert(0x222428);
     this.steel = this.lambert(0xcad3db);
     this.steelDark = this.lambert(0x7e8a96);
+    this.conveyorSteel = this.lambert(0x5b6673);
+    this.conveyorBelt = this.lambert(0x282b31);
+    this.conveyorChevron = this.trackMat(
+      new THREE.MeshLambertMaterial({
+        color: 0xffd62e,
+        emissive: 0x4a3500,
+      })
+    );
+    this.mixerWhite = this.lambert(0xf6f1e7);
+    this.mixerCobalt = this.lambert(0x2563c9);
+    this.mixerCobaltDark = this.lambert(0x1a4694);
+    this.dishwasherBody = this.lambert(0xe7edf3);
+    this.dishwasherGlass = this.trackMat(
+      new THREE.MeshLambertMaterial({
+        color: 0x1a385c,
+        emissive: 0x07182b,
+      })
+    );
+    this.dishwasherGlassActive = this.trackMat(
+      new THREE.MeshLambertMaterial({
+        color: 0x2f7eb3,
+        emissive: 0x134a6e,
+      })
+    );
+    this.dishwasherLedIdle = this.lambert(0x566473);
+    this.dishwasherLedActive = this.trackMat(
+      new THREE.MeshLambertMaterial({
+        color: 0x26f5cc,
+        emissive: 0x18b89a,
+      })
+    );
+    this.safetyHobBlue = this.lambert(0x2354ab);
+    this.safetyHobDark = this.lambert(0x163878);
+    this.safetyHobTrim = this.lambert(0xc2d0de);
+    this.safetyShieldRing = this.trackMat(
+      new THREE.MeshLambertMaterial({
+        color: 0x3ce8ff,
+        emissive: 0x1494d4,
+      })
+    );
     this.water = this.trackMat(
       new THREE.MeshLambertMaterial({
         color: 0x5cc9f5,
@@ -292,6 +352,14 @@ export class RenderAssets {
         color: 0xf0fbff,
         transparent: true,
         opacity: 0.78,
+      })
+    );
+    this.dashDust = this.trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xfff3dc,
+        transparent: true,
+        opacity: 0.74,
+        depthWrite: false,
       })
     );
 

@@ -1,4 +1,4 @@
-﻿import type { ActionContext, IngredientType, PrepState, RecipeId, UpgradeId } from '../types/game';
+﻿import type { ActionContext, ApplianceId, IngredientType, PrepState, RecipeId, UpgradeId } from '../types/game';
 
 const O = '#3a2a1d';
 
@@ -162,7 +162,14 @@ const WARNING = `<g stroke="${O}" stroke-width="2.5"><path d="M24 5L45 41H3z" fi
 const CHEF = `<g stroke="${O}" stroke-width="2.5"><path d="M12 30c-6-2-7-12 0-14 1-7 11-9 14-3 5-3 12 1 10 7 5 3 3 10-3 10z" fill="#ffffff"/><rect x="12" y="30" width="24" height="11" rx="2" fill="#f4f4f4"/><path d="M18 33v5M24 33v5M30 33v5" fill="none"/></g>`;
 const PLAY = `<g stroke="${O}" stroke-width="2.5"><path d="M14 8l28 16-28 16z" fill="#ffffff"/></g>`;
 const REPLAY = `<g stroke="${O}" stroke-width="2.5" fill="none"><path d="M38 24a14 14 0 1 1-5-10.700" stroke="#ffffff" stroke-width="6"/><path d="M38 24a14 14 0 1 1-5-10.700" stroke-width="2.5" opacity="0"/><path d="M28 6l8 8-10 3z" fill="#ffffff"/></g>`;
-const ROTATE = `<g stroke="${O}" stroke-width="2.5"><rect x="14" y="4" width="20" height="36" rx="4" fill="#dfe6ee" transform="rotate(90 24 24)"/><rect x="18" y="14" width="12" height="20" rx="1" fill="#4cc9f0" transform="rotate(90 24 24)"/></g>`;
+const ROTATE_PHONE = `<g stroke="${O}" stroke-width="2.5"><rect x="14" y="4" width="20" height="36" rx="4" fill="#dfe6ee" transform="rotate(90 24 24)"/><rect x="18" y="14" width="12" height="20" rx="1" fill="#4cc9f0" transform="rotate(90 24 24)"/></g>`;
+const ROTATE_ARROW = `<g stroke="${O}" stroke-width="2.5"><path d="M37 24a13 13 0 1 1-3.8-9.2" fill="none" stroke="#2ec4b6" stroke-width="5"/><path d="M37 24a13 13 0 1 1-3.8-9.2" fill="none" stroke="${O}" stroke-width="1.6" opacity=".35"/><path d="M34 6l4 11-11-2z" fill="#ffd23f"/></g>`;
+const REMOVE = `<g stroke="${O}" stroke-width="2.5"><rect x="7" y="11" width="34" height="28" rx="6" fill="#ff8a7a"/><path d="M12 11l4-5h16l4 5z" fill="#ffb8ad"/><rect x="15" y="22" width="18" height="6" rx="3" fill="#fffdf7"/></g>`;
+const DASH = `<g stroke="${O}" stroke-width="2.4"><path d="M5 16h11M3 24h9M7 32h10" fill="none" stroke="#4cc9f0" stroke-width="3.5"/><path d="M29 5L16 25h10l-4 18 17-23H28z" fill="#ffd23f"/></g>`;
+const CONVEYOR = `<g stroke="${O}" stroke-width="2.4"><rect x="4" y="16" width="40" height="16" rx="8" fill="#5b6673"/><rect x="8" y="19" width="32" height="10" rx="5" fill="#3a424d"/><circle cx="12" cy="24" r="3" fill="#b4bfcb"/><circle cx="24" cy="24" r="3" fill="#b4bfcb"/><circle cx="36" cy="24" r="3" fill="#b4bfcb"/><path d="M15 8h13V4l11 7-11 7v-4H15z" fill="#ffd23f"/></g>`;
+const MIXER = `<g stroke="${O}" stroke-width="2.4"><rect x="7" y="36" width="34" height="7" rx="3.5" fill="#dfe6ee"/><path d="M13 36V13a5 5 0 0 1 5-5h17a5 5 0 0 1 5 5v4a3 3 0 0 1-3 3H21v16z" fill="#3b7ddd"/><path d="M28 20v6M25 25l6 4M31 25l-6 4" fill="none" stroke="#9aa5b1" stroke-width="2.4"/><path d="M20 26h17l-2 10H22z" fill="#cfd8e3"/></g>`;
+const DISHWASHER = `<g stroke="${O}" stroke-width="2.4"><rect x="7" y="7" width="34" height="35" rx="5" fill="#eef2f6"/><rect x="7" y="7" width="34" height="9" rx="3" fill="#cfd8e3"/><circle cx="14" cy="11.5" r="2" fill="#4cc84a" stroke="none"/><circle cx="20" cy="11.5" r="2" fill="#ffd23f" stroke="none"/><rect x="12" y="20" width="24" height="17" rx="3" fill="#4cc9f0"/><path d="M16 28c3-3 6 3 9 0s5 2 7 0" fill="none" stroke="#fffdf7" stroke-width="2.2"/><path d="M37 4l1.5 3.5L42 9l-3.5 1.5L37 14l-1.5-3.5L32 9l3.5-1.5z" fill="#ffd23f" stroke-width="1.6"/></g>`;
+const SAFETY_HOB = `<g stroke="${O}" stroke-width="2.4"><rect x="6" y="24" width="36" height="18" rx="4" fill="#3b7ddd"/><ellipse cx="24" cy="24" rx="14" ry="5" fill="#4cc9f0"/><path d="M24 6l12 4v9c0 7-5 12-12 15-7-3-12-8-12-15v-9z" fill="#66d9ff"/><path d="M24 12c1.5 3 5 4.5 5 8.5a5 5 0 0 1-10 0c0-4 3.5-5.5 5-8.5z" fill="#ff9a2e"/></g>`;
 const HAND = `<g stroke="${O}" stroke-width="2.5"><path d="M12 24V12a3 3 0 0 1 6 0v8V8a3 3 0 0 1 6 0v12V10a3 3 0 0 1 6 0v12V16a3 3 0 0 1 6 0v14c0 8-5 14-13 14-7 0-10-4-14-10l-3-6a3 3 0 0 1 5-3z" fill="#ffd9b0"/></g>`;
 const DROP = `<g stroke="${O}" stroke-width="2.5"><path d="M24 4v20M14 16l10 10 10-10" fill="none" stroke-width="4"/><rect x="6" y="34" width="36" height="8" rx="3" fill="#d6a76a"/></g>`;
 const SPARK = `<g stroke="${O}" stroke-width="2.5"><path d="M24 4l4 14 14 6-14 6-4 14-4-14-14-6 14-6z" fill="#e8e1d5"/></g>`;
@@ -177,7 +184,14 @@ export const ICONS = {
   chef: svg(CHEF),
   play: svg(PLAY),
   replay: svg(REPLAY),
-  rotate: svg(ROTATE),
+  rotate: svg(ROTATE_ARROW),
+  rotatePhone: svg(ROTATE_PHONE),
+  remove: svg(REMOVE),
+  dash: svg(DASH),
+  conveyor: svg(CONVEYOR),
+  mixer: svg(MIXER),
+  dishwasher: svg(DISHWASHER),
+  safety_hob: svg(SAFETY_HOB),
   flame: svg(FLAME),
   knife: svg(KNIFE),
   water: svg(WATER),
@@ -214,6 +228,19 @@ export const ICONS = {
   hatBandana: svg(HAT_BANDANA),
   hatCrown: svg(HAT_CROWN),
 } as const;
+
+export function getApplianceIcon(id: ApplianceId): string {
+  switch (id) {
+    case 'conveyor':
+      return ICONS.conveyor;
+    case 'mixer':
+      return ICONS.mixer;
+    case 'dishwasher':
+      return ICONS.dishwasher;
+    case 'safety_hob':
+      return ICONS.safety_hob;
+  }
+}
 
 export function getActionIcon(ctx: ActionContext): string {
   switch (ctx) {

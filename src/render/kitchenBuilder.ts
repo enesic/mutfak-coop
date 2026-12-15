@@ -3,6 +3,7 @@ import type {
   ChefColorId,
   GameState,
   IngredientType,
+  StationDirection,
   StationState,
   StationType,
 } from '../types/game';
@@ -42,9 +43,18 @@ export interface StationVisual {
   warningSmokePuffs?: THREE.Mesh[];
   bubblesGroup?: THREE.Group;
   bubbles?: THREE.Mesh[];
+  bubblesBaseY?: number;
   knifeGroup?: THREE.Group;
   plateStack?: THREE.Group[];
   bellGroup?: THREE.Group;
+  conveyorBeltGroup?: THREE.Group;
+  conveyorChevrons?: THREE.Group[];
+  mixerHeadGroup?: THREE.Group;
+  mixerHeadBaseY?: number;
+  mixerBladeGroup?: THREE.Group;
+  dishwasherLeds?: THREE.Mesh[];
+  dishwasherGlass?: THREE.Mesh;
+  safetyShieldRing?: THREE.Mesh;
 }
 
 export interface KitchenBuildResult {
@@ -257,6 +267,449 @@ function buildStoveStation(
     panGroup,
     warningSmokeGroup: smoke.group,
     warningSmokePuffs: smoke.puffs,
+  };
+}
+
+function getConveyorRotationY(dir: StationDirection = 0): number {
+  switch (dir) {
+    case 1:
+      return -Math.PI * 0.5; // +Z (South)
+    case 2:
+      return Math.PI; // -X (West)
+    case 3:
+      return Math.PI * 0.5; // -Z (North)
+    case 0:
+    default:
+      return 0; // +X (East)
+  }
+}
+
+function buildConveyorStation(
+  station: StationState,
+  group: THREE.Group,
+  assets: RenderAssets
+): {
+  baseItemY: number;
+  conveyorBeltGroup: THREE.Group;
+  conveyorChevrons: THREE.Group[];
+} {
+  // Toe-kick base plinth
+  const kick = new THREE.Mesh(assets.unitBox, assets.plinthDark);
+  kick.scale.set(0.9, 0.08, 0.9);
+  kick.position.y = 0.04;
+  group.add(kick);
+
+  // Industrial steel base cabinet
+  const body = new THREE.Mesh(assets.unitBox, assets.conveyorSteel);
+  body.scale.set(0.94, 0.64, 0.94);
+  body.position.y = 0.4;
+  group.add(body);
+
+  // Upper dark steel collar bezel
+  const collar = new THREE.Mesh(assets.unitBox, assets.steelDark);
+  collar.scale.set(0.96, 0.07, 0.96);
+  collar.position.y = 0.74;
+  group.add(collar);
+
+  // Industrial front/side service plate trim
+  const servicePlate = new THREE.Mesh(assets.unitBox, assets.steelDark);
+  servicePlate.scale.set(0.7, 0.34, 0.96);
+  servicePlate.position.y = 0.38;
+  group.add(servicePlate);
+
+  // Directional belt assembly (local +X is forward along station.dir)
+  const conveyorBeltGroup = new THREE.Group();
+  conveyorBeltGroup.rotation.y = getConveyorRotationY(station.dir ?? 0);
+
+  // Dark rubber belt bed (top surface at y = 0.83)
+  const beltBed = new THREE.Mesh(assets.unitBox, assets.conveyorBelt);
+  beltBed.scale.set(0.9, 0.06, 0.66);
+  beltBed.position.y = 0.8;
+  conveyorBeltGroup.add(beltBed);
+
+  // Metallic side guide rails
+  for (const rz of [-0.39, 0.39]) {
+    const rail = new THREE.Mesh(assets.unitBox, assets.steel);
+    rail.scale.set(0.96, 0.11, 0.1);
+    rail.position.set(0, 0.815, rz);
+    conveyorBeltGroup.add(rail);
+  }
+
+  // End steel belt rollers
+  for (const rx of [-0.45, 0.45]) {
+    const roller = new THREE.Mesh(assets.unitCylinder12, assets.steelDark);
+    roller.scale.set(0.08, 0.68, 0.08);
+    roller.rotation.x = Math.PI * 0.5;
+    roller.position.set(rx, 0.79, 0);
+    conveyorBeltGroup.add(roller);
+  }
+
+  // 3 bright yellow chevron/arrow bars pointing toward local +X
+  const conveyorChevrons: THREE.Group[] = [];
+  for (let i = 0; i < 3; i++) {
+    const chevron = new THREE.Group();
+    chevron.position.set(-0.22 + i * 0.22, 0.838, 0);
+
+    const upperArm = new THREE.Mesh(assets.unitBox, assets.conveyorChevron);
+    upperArm.scale.set(0.19, 0.016, 0.055);
+    upperArm.position.set(0, 0, -0.064);
+    upperArm.rotation.y = -Math.PI * 0.25;
+    chevron.add(upperArm);
+
+    const lowerArm = new THREE.Mesh(assets.unitBox, assets.conveyorChevron);
+    lowerArm.scale.set(0.19, 0.016, 0.055);
+    lowerArm.position.set(0, 0, 0.064);
+    lowerArm.rotation.y = Math.PI * 0.25;
+    chevron.add(lowerArm);
+
+    conveyorBeltGroup.add(chevron);
+    conveyorChevrons.push(chevron);
+  }
+
+  group.add(conveyorBeltGroup);
+
+  return {
+    baseItemY: COUNTER_TOP_Y + 0.01,
+    conveyorBeltGroup,
+    conveyorChevrons,
+  };
+}
+
+function buildMixerStation(
+  group: THREE.Group,
+  assets: RenderAssets
+): {
+  baseItemY: number;
+  mixerHeadGroup: THREE.Group;
+  mixerHeadBaseY: number;
+  mixerBladeGroup: THREE.Group;
+} {
+  // Base toe-kick plinth
+  const kick = new THREE.Mesh(assets.unitBox, assets.plinthDark);
+  kick.scale.set(0.9, 0.1, 0.9);
+  kick.position.y = 0.05;
+  group.add(kick);
+
+  // Sleek white/cream appliance cabinet body
+  const body = new THREE.Mesh(assets.unitBox, assets.mixerWhite);
+  body.scale.set(0.96, 0.66, 0.96);
+  body.position.y = 0.42;
+  group.add(body);
+
+  // Front decorative panel + cobalt control band
+  const frontPanel = new THREE.Mesh(assets.unitBox, assets.cabinetTrim);
+  frontPanel.scale.set(0.76, 0.34, 0.025);
+  frontPanel.position.set(0, 0.32, 0.48);
+  group.add(frontPanel);
+
+  const cobaltBand = new THREE.Mesh(assets.unitBox, assets.mixerCobalt);
+  cobaltBand.scale.set(0.82, 0.11, 0.032);
+  cobaltBand.position.set(0, 0.64, 0.48);
+  group.add(cobaltBand);
+
+  const dial = new THREE.Mesh(assets.unitCylinder12, assets.steel);
+  dial.scale.set(0.068, 0.04, 0.068);
+  dial.rotation.x = Math.PI * 0.5;
+  dial.position.set(0.26, 0.64, 0.495);
+  group.add(dial);
+
+  // Brushed stainless countertop slab (top at y = 0.84)
+  const topSlab = new THREE.Mesh(assets.unitBox, assets.steel);
+  topSlab.scale.set(0.99, 0.08, 0.99);
+  topSlab.position.y = 0.8;
+  group.add(topSlab);
+
+  // Stand-mixer cobalt pedestal baseplate
+  const pedestal = new THREE.Mesh(assets.unitBox, assets.mixerCobaltDark);
+  pedestal.scale.set(0.36, 0.045, 0.56);
+  pedestal.position.set(0, 0.862, -0.07);
+  group.add(pedestal);
+
+  // Stainless steel mixing bowl
+  const bowlOuter = new THREE.Mesh(assets.unitCylinder16, assets.steel);
+  bowlOuter.scale.set(0.48, 0.21, 0.48);
+  bowlOuter.position.set(0, 0.965, 0.03);
+  group.add(bowlOuter);
+
+  const bowlInner = new THREE.Mesh(assets.unitCylinder16, assets.steelDark);
+  bowlInner.scale.set(0.41, 0.02, 0.41);
+  bowlInner.position.set(0, 1.062, 0.03);
+  group.add(bowlInner);
+
+  const bowlRim = new THREE.Mesh(assets.unitCylinder16, assets.steel);
+  bowlRim.scale.set(0.51, 0.024, 0.51);
+  bowlRim.position.set(0, 1.06, 0.03);
+  group.add(bowlRim);
+
+  // Curved cobalt-blue stand-mixer back arm
+  const backNeck = new THREE.Mesh(assets.unitBox, assets.mixerCobalt);
+  backNeck.scale.set(0.19, 0.4, 0.2);
+  backNeck.position.set(0, 1.06, -0.3);
+  backNeck.rotation.x = 0.14;
+  group.add(backNeck);
+
+  const elbow = new THREE.Mesh(assets.unitCylinder12, assets.mixerCobaltDark);
+  elbow.scale.set(0.2, 0.2, 0.2);
+  elbow.rotation.z = Math.PI * 0.5;
+  elbow.position.set(0, 1.24, -0.24);
+  group.add(elbow);
+
+  // Overhead stand-mixer head (vibrates subtly when active)
+  const mixerHeadBaseY = 1.27;
+  const mixerHeadGroup = new THREE.Group();
+  mixerHeadGroup.position.set(0, mixerHeadBaseY, -0.08);
+
+  const motorBody = new THREE.Mesh(assets.unitBox, assets.mixerCobalt);
+  motorBody.scale.set(0.24, 0.17, 0.46);
+  mixerHeadGroup.add(motorBody);
+
+  const motorNose = new THREE.Mesh(assets.unitCylinder12, assets.mixerCobalt);
+  motorNose.scale.set(0.23, 0.17, 0.23);
+  motorNose.position.set(0, 0, 0.2);
+  mixerHeadGroup.add(motorNose);
+
+  const chromeTrim = new THREE.Mesh(assets.unitBox, assets.steel);
+  chromeTrim.scale.set(0.256, 0.036, 0.42);
+  chromeTrim.position.set(0, -0.01, -0.01);
+  mixerHeadGroup.add(chromeTrim);
+
+  const rearCap = new THREE.Mesh(assets.unitBox, assets.steel);
+  rearCap.scale.set(0.15, 0.11, 0.045);
+  rearCap.position.set(0, 0, -0.235);
+  mixerHeadGroup.add(rearCap);
+
+  const chuck = new THREE.Mesh(assets.unitCylinder12, assets.steelDark);
+  chuck.scale.set(0.075, 0.07, 0.075);
+  chuck.position.set(0, -0.105, 0.11);
+  mixerHeadGroup.add(chuck);
+
+  group.add(mixerHeadGroup);
+
+  // Silver spinning blade assembly inside the bowl
+  const mixerBladeGroup = new THREE.Group();
+  mixerBladeGroup.position.set(0, 1.09, 0.03);
+
+  const spindle = new THREE.Mesh(assets.unitCylinder12, assets.steel);
+  spindle.scale.set(0.036, 0.14, 0.036);
+  spindle.position.y = 0.03;
+  mixerBladeGroup.add(spindle);
+
+  const bladeX = new THREE.Mesh(assets.unitBox, assets.steel);
+  bladeX.scale.set(0.3, 0.022, 0.055);
+  bladeX.position.y = -0.01;
+  mixerBladeGroup.add(bladeX);
+
+  const bladeZ = new THREE.Mesh(assets.unitBox, assets.steel);
+  bladeZ.scale.set(0.055, 0.022, 0.3);
+  bladeZ.position.y = -0.01;
+  mixerBladeGroup.add(bladeZ);
+
+  for (const bx of [-0.135, 0.135]) {
+    const tip = new THREE.Mesh(assets.unitBox, assets.steel);
+    tip.scale.set(0.034, 0.068, 0.034);
+    tip.position.set(bx, 0.02, 0);
+    mixerBladeGroup.add(tip);
+  }
+
+  group.add(mixerBladeGroup);
+
+  return {
+    baseItemY: COUNTER_TOP_Y + 0.16,
+    mixerHeadGroup,
+    mixerHeadBaseY,
+    mixerBladeGroup,
+  };
+}
+
+function buildDishwasherStation(
+  group: THREE.Group,
+  assets: RenderAssets
+): {
+  baseItemY: number;
+  dishwasherLeds: THREE.Mesh[];
+  dishwasherGlass: THREE.Mesh;
+  bubblesGroup: THREE.Group;
+  bubbles: THREE.Mesh[];
+} {
+  // Base plinth
+  const kick = new THREE.Mesh(assets.unitBox, assets.plinthDark);
+  kick.scale.set(0.92, 0.08, 0.92);
+  kick.position.y = 0.04;
+  group.add(kick);
+
+  // Brushed silver/white front-loading dishwasher cabinet
+  const body = new THREE.Mesh(assets.unitBox, assets.dishwasherBody);
+  body.scale.set(0.96, 0.72, 0.96);
+  body.position.y = 0.44;
+  group.add(body);
+
+  // Top brushed stainless countertop lid (top at y = 0.84)
+  const topLid = new THREE.Mesh(assets.unitBox, assets.steel);
+  topLid.scale.set(0.98, 0.06, 0.98);
+  topLid.position.y = 0.81;
+  group.add(topLid);
+
+  // Rear top steam vent grate
+  const vent = new THREE.Mesh(assets.unitBox, assets.steelDark);
+  vent.scale.set(0.56, 0.014, 0.1);
+  vent.position.set(0, 0.845, -0.32);
+  group.add(vent);
+
+  // Front loading door bezel & handle
+  const doorFrame = new THREE.Mesh(assets.unitBox, assets.steel);
+  doorFrame.scale.set(0.82, 0.5, 0.035);
+  doorFrame.position.set(0, 0.35, 0.475);
+  group.add(doorFrame);
+
+  // Dark-blue tinted front glass window
+  const dishwasherGlass = new THREE.Mesh(assets.unitBox, assets.dishwasherGlass);
+  dishwasherGlass.scale.set(0.64, 0.32, 0.042);
+  dishwasherGlass.position.set(0, 0.33, 0.48);
+  group.add(dishwasherGlass);
+
+  const doorHandle = new THREE.Mesh(assets.unitBox, assets.steelDark);
+  doorHandle.scale.set(0.56, 0.035, 0.052);
+  doorHandle.position.set(0, 0.56, 0.505);
+  group.add(doorHandle);
+
+  // Top front control panel fascia + rotary dial + status LEDs
+  const controlPanel = new THREE.Mesh(assets.unitBox, assets.applianceDark);
+  controlPanel.scale.set(0.86, 0.11, 0.035);
+  controlPanel.position.set(0, 0.7, 0.48);
+  group.add(controlPanel);
+
+  const dial = new THREE.Mesh(assets.unitCylinder12, assets.steel);
+  dial.scale.set(0.075, 0.045, 0.075);
+  dial.rotation.x = Math.PI * 0.5;
+  dial.position.set(-0.26, 0.7, 0.495);
+  group.add(dial);
+
+  const dishwasherLeds: THREE.Mesh[] = [];
+  for (const lx of [0.0, 0.13, 0.26]) {
+    const led = new THREE.Mesh(assets.unitBox, assets.dishwasherLedIdle);
+    led.scale.set(0.065, 0.038, 0.02);
+    led.position.set(lx, 0.7, 0.502);
+    group.add(led);
+    dishwasherLeds.push(led);
+  }
+
+  // Top-edge status indicator bar so active green/cyan LED pops from isometric angle
+  const topLed = new THREE.Mesh(assets.unitBox, assets.dishwasherLedIdle);
+  topLed.scale.set(0.3, 0.02, 0.055);
+  topLed.position.set(0.22, 0.845, 0.41);
+  group.add(topLed);
+  dishwasherLeds.push(topLed);
+
+  // Animated soap bubbles rising on top when actively washing
+  const bubblesGroup = new THREE.Group();
+  bubblesGroup.visible = false;
+  const bubbles: THREE.Mesh[] = [];
+  for (let i = 0; i < 6; i++) {
+    const b = new THREE.Mesh(assets.bubbleSphere, assets.bubble);
+    bubblesGroup.add(b);
+    bubbles.push(b);
+  }
+  group.add(bubblesGroup);
+
+  return {
+    baseItemY: COUNTER_TOP_Y + 0.01,
+    dishwasherLeds,
+    dishwasherGlass,
+    bubblesGroup,
+    bubbles,
+  };
+}
+
+function buildSafetyHobStation(
+  group: THREE.Group,
+  assets: RenderAssets
+): {
+  baseItemY: number;
+  burnerMaterial: THREE.MeshLambertMaterial;
+  panGroup: THREE.Group;
+  safetyShieldRing: THREE.Mesh;
+} {
+  // Distinct royal-blue enamel safety hob body
+  const body = new THREE.Mesh(assets.unitBox, assets.safetyHobBlue);
+  body.scale.set(0.96, 0.78, 0.96);
+  body.position.y = 0.39;
+  group.add(body);
+
+  // Brushed-steel stovetop bezel
+  const topPlate = new THREE.Mesh(assets.unitBox, assets.safetyHobTrim);
+  topPlate.scale.set(0.96, 0.06, 0.96);
+  topPlate.position.y = 0.81;
+  group.add(topPlate);
+
+  // Front brushed-steel panel door & royal-blue inset
+  const ovenDoor = new THREE.Mesh(assets.unitBox, assets.steel);
+  ovenDoor.scale.set(0.74, 0.44, 0.035);
+  ovenDoor.position.set(0, 0.34, 0.48);
+  group.add(ovenDoor);
+
+  const ovenWindow = new THREE.Mesh(assets.unitBox, assets.safetyHobDark);
+  ovenWindow.scale.set(0.56, 0.24, 0.045);
+  ovenWindow.position.set(0, 0.34, 0.482);
+  group.add(ovenWindow);
+
+  const ovenHandle = new THREE.Mesh(assets.unitBox, assets.steel);
+  ovenHandle.scale.set(0.54, 0.035, 0.055);
+  ovenHandle.position.set(0, 0.52, 0.505);
+  group.add(ovenHandle);
+
+  // Brushed-steel control knobs + front cyan safety badge strip
+  for (const kx of [-0.24, 0, 0.24]) {
+    const knob = new THREE.Mesh(assets.unitCylinder12, assets.steel);
+    knob.scale.set(0.065, 0.045, 0.065);
+    knob.rotation.x = Math.PI * 0.5;
+    knob.position.set(kx, 0.69, 0.49);
+    group.add(knob);
+  }
+
+  const safetyBadge = new THREE.Mesh(assets.unitBox, assets.safetyShieldRing);
+  safetyBadge.scale.set(0.24, 0.026, 0.025);
+  safetyBadge.position.set(0, 0.76, 0.49);
+  group.add(safetyBadge);
+
+  // Dedicated induction burner disc
+  const burnerMaterial = assets.createDynamicBurnerMaterial();
+  const burner = new THREE.Mesh(assets.unitCylinder16, burnerMaterial);
+  burner.scale.set(0.54, 0.025, 0.54);
+  burner.position.y = COUNTER_TOP_Y + 0.012;
+  group.add(burner);
+
+  // Glowing cool-cyan/blue safety shield ring framing the burner
+  const safetyShieldRing = new THREE.Mesh(
+    assets.safetyRingGeo,
+    assets.safetyShieldRing
+  );
+  safetyShieldRing.position.y = COUNTER_TOP_Y + 0.03;
+  group.add(safetyShieldRing);
+
+  // Cast-iron frying pan (hidden automatically when a PotItem sits on top)
+  const panGroup = new THREE.Group();
+  const panOuter = new THREE.Mesh(assets.unitCylinder16, assets.panIron);
+  panOuter.scale.set(0.52, 0.075, 0.52);
+  panOuter.position.y = COUNTER_TOP_Y + 0.058;
+  panGroup.add(panOuter);
+
+  const panInner = new THREE.Mesh(assets.unitCylinder16, assets.applianceDark);
+  panInner.scale.set(0.45, 0.02, 0.45);
+  panInner.position.y = COUNTER_TOP_Y + 0.09;
+  panGroup.add(panInner);
+
+  const panHandle = new THREE.Mesh(assets.unitBox, assets.panIron);
+  panHandle.scale.set(0.065, 0.035, 0.3);
+  panHandle.position.set(0.24, COUNTER_TOP_Y + 0.095, 0.24);
+  panHandle.rotation.y = Math.PI * 0.25;
+  panGroup.add(panHandle);
+  group.add(panGroup);
+
+  return {
+    baseItemY: COUNTER_TOP_Y + 0.095,
+    burnerMaterial,
+    panGroup,
+    safetyShieldRing,
   };
 }
 
@@ -975,11 +1428,45 @@ export function buildKitchen(
         visual.warningSmokePuffs = res.warningSmokePuffs;
         break;
       }
+      case 'safety_hob': {
+        const res = buildSafetyHobStation(group, assets);
+        visual.baseItemY = res.baseItemY;
+        visual.burnerMaterial = res.burnerMaterial;
+        visual.panGroup = res.panGroup;
+        visual.safetyShieldRing = res.safetyShieldRing;
+        break;
+      }
+      case 'conveyor': {
+        const res = buildConveyorStation(station, group, assets);
+        visual.baseItemY = res.baseItemY;
+        visual.conveyorBeltGroup = res.conveyorBeltGroup;
+        visual.conveyorChevrons = res.conveyorChevrons;
+        break;
+      }
+      case 'mixer': {
+        const res = buildMixerStation(group, assets);
+        visual.baseItemY = res.baseItemY;
+        visual.mixerHeadGroup = res.mixerHeadGroup;
+        visual.mixerHeadBaseY = res.mixerHeadBaseY;
+        visual.mixerBladeGroup = res.mixerBladeGroup;
+        break;
+      }
+      case 'dishwasher': {
+        const res = buildDishwasherStation(group, assets);
+        visual.baseItemY = res.baseItemY;
+        visual.dishwasherLeds = res.dishwasherLeds;
+        visual.dishwasherGlass = res.dishwasherGlass;
+        visual.bubblesGroup = res.bubblesGroup;
+        visual.bubbles = res.bubbles;
+        visual.bubblesBaseY = COUNTER_TOP_Y + 0.03;
+        break;
+      }
       case 'sink': {
         const res = buildSinkStation(group, assets, counterPalette);
         visual.baseItemY = res.baseItemY;
         visual.bubblesGroup = res.bubblesGroup;
         visual.bubbles = res.bubbles;
+        visual.bubblesBaseY = 0.79;
         break;
       }
       case 'plate_rack': {
@@ -1054,7 +1541,20 @@ export function updateStationVisual(
   }
 
   if (visual.burnerMaterial) {
-    if (station.isWarning) {
+    if (visual.type === 'safety_hob') {
+      if (station.isActive) {
+        const shimmer = 0.85 + 0.15 * Math.sin(elapsedTime * 7);
+        visual.burnerMaterial.color.setHex(0x2ec8ff);
+        visual.burnerMaterial.emissive.setRGB(
+          0.12 * shimmer,
+          0.58 * shimmer,
+          0.95 * shimmer
+        );
+      } else {
+        visual.burnerMaterial.color.setHex(0x1b2b42);
+        visual.burnerMaterial.emissive.setHex(0x000000);
+      }
+    } else if (station.isWarning) {
       const pulse = 0.5 + 0.5 * Math.sin(elapsedTime * 14);
       visual.burnerMaterial.color.setRGB(0.65 + pulse * 0.35, 0.12, 0.08);
       visual.burnerMaterial.emissive.setRGB(0.95 * (0.45 + 0.55 * pulse), 0.08, 0.04);
@@ -1065,6 +1565,75 @@ export function updateStationVisual(
     } else {
       visual.burnerMaterial.color.setHex(0x2b2222);
       visual.burnerMaterial.emissive.setHex(0x000000);
+    }
+  }
+
+  // 2.5. Safety hob cool-cyan shield ring gentle pulse when cooking
+  if (visual.safetyShieldRing) {
+    const ringScale = station.isActive
+      ? 1 + Math.sin(elapsedTime * 5.5) * 0.032
+      : 1;
+    visual.safetyShieldRing.scale.set(ringScale, 1, ringScale);
+  }
+
+  // 2.6. Conveyor animated chevron belt & item glide along station.dir
+  if (visual.conveyorBeltGroup && visual.conveyorChevrons) {
+    const dir = station.dir ?? 0;
+    visual.conveyorBeltGroup.rotation.y = getConveyorRotationY(dir);
+
+    const span = 0.66;
+    const count = visual.conveyorChevrons.length;
+    for (let i = 0; i < count; i++) {
+      const chevron = visual.conveyorChevrons[i];
+      const phase = (elapsedTime * 0.72 + i / count) % 1;
+      chevron.position.x = -span * 0.5 + phase * span;
+      const edgeFade = Math.min(1, Math.min(phase, 1 - phase) * 6);
+      chevron.scale.set(0.65 + 0.35 * edgeFade, 1, 0.75 + 0.25 * edgeFade);
+    }
+
+    if (station.item && station.progress > 0) {
+      const glide = Math.min(1, Math.max(0, station.progress)) * 0.28;
+      visual.itemAnchor.position.x = dir === 0 ? glide : dir === 2 ? -glide : 0;
+      visual.itemAnchor.position.z = dir === 1 ? glide : dir === 3 ? -glide : 0;
+    } else {
+      visual.itemAnchor.position.x = 0;
+      visual.itemAnchor.position.z = 0;
+    }
+  }
+
+  // 2.7. Auto-Mixer fast spinning blade & subtle head vibration wobble
+  if (visual.mixerBladeGroup && visual.mixerHeadGroup) {
+    const baseHeadY = visual.mixerHeadBaseY ?? 1.27;
+    if (station.isActive) {
+      visual.mixerBladeGroup.rotation.y = elapsedTime * 22;
+      visual.mixerHeadGroup.position.x = Math.sin(elapsedTime * 54) * 0.012;
+      visual.mixerHeadGroup.position.y =
+        baseHeadY + Math.cos(elapsedTime * 66) * 0.008;
+      visual.mixerHeadGroup.rotation.z = Math.sin(elapsedTime * 48) * 0.035;
+    } else {
+      visual.mixerHeadGroup.position.x = 0;
+      visual.mixerHeadGroup.position.y = baseHeadY;
+      visual.mixerHeadGroup.rotation.z = 0;
+    }
+  }
+
+  // 2.8. Dishwasher LEDs & glass wash glow
+  if (visual.dishwasherLeds) {
+    const ledMat = station.isActive
+      ? assets.dishwasherLedActive
+      : assets.dishwasherLedIdle;
+    for (const led of visual.dishwasherLeds) {
+      if (led.material !== ledMat) {
+        led.material = ledMat;
+      }
+    }
+  }
+  if (visual.dishwasherGlass) {
+    const glassMat = station.isActive
+      ? assets.dishwasherGlassActive
+      : assets.dishwasherGlass;
+    if (visual.dishwasherGlass.material !== glassMat) {
+      visual.dishwasherGlass.material = glassMat;
     }
   }
 
@@ -1084,11 +1653,12 @@ export function updateStationVisual(
     }
   }
 
-  // 3. Sink animated soap bubbles when actively washing
+  // 3. Sink & Dishwasher animated soap bubbles when actively washing
   if (visual.bubblesGroup && visual.bubbles) {
     visual.bubblesGroup.visible = station.isActive;
     if (station.isActive) {
       const count = visual.bubbles.length;
+      const baseY = visual.bubblesBaseY ?? 0.79;
       for (let i = 0; i < count; i++) {
         const b = visual.bubbles[i];
         const phase = (elapsedTime * 1.45 + i / count) % 1;
@@ -1096,7 +1666,7 @@ export function updateStationVisual(
         const r = 0.14 + (i % 2) * 0.09;
         b.position.set(
           Math.cos(angle) * r,
-          0.79 + phase * 0.28,
+          baseY + phase * 0.28,
           0.04 + Math.sin(angle) * r * 0.8
         );
         const s = Math.sin(phase * Math.PI) * 1.15 + 0.15;

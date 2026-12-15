@@ -11,6 +11,10 @@ export type UpgradeId =
   | 'extra_time'
   | 'non_slip_shoes';
 
+export type ApplianceId = 'conveyor' | 'mixer' | 'dishwasher' | 'safety_hob';
+
+export type StationDirection = 0 | 1 | 2 | 3; // 0: +X (East), 1: +Z (South), 2: -X (West), 3: -Z (North)
+
 export type StationType =
   | 'floor'
   | 'dining_floor'
@@ -18,6 +22,10 @@ export type StationType =
   | 'crate'
   | 'cutting_board'
   | 'stove'
+  | 'safety_hob'
+  | 'mixer'
+  | 'dishwasher'
+  | 'conveyor'
   | 'sink'
   | 'plate_rack'
   | 'plate_return'
@@ -71,6 +79,7 @@ export interface StationState {
   gx: number;
   gz: number;
   type: StationType;
+  dir?: StationDirection; // Used by conveyor (0=+X, 1=+Z, 2=-X, 3=-Z)
   crateIngredient?: IngredientType;
   item: ItemState | null;
   plateCount: number; // Used by plate_rack and plate_return
@@ -92,6 +101,8 @@ export interface PlayerState {
   targetStationId: string | null;
   actionContext: ActionContext;
   isWorking: boolean;
+  dashTimer?: number;
+  dashCooldown?: number;
 }
 
 export interface OrderState {
@@ -145,13 +156,15 @@ export type SfxType =
   | 'serve_ok'
   | 'serve_wrong'
   | 'order_expired'
-  | 'shift_end';
+  | 'shift_end'
+  | 'dash';
 
 export interface PlayerInput {
   moveX: number; // -1..1
   moveZ: number; // -1..1
   actionPressed: boolean; // Rising edge (tap)
   actionHeld: boolean; // Continuous hold (chop / wash)
+  dashPressed?: boolean; // Rising edge (tap dash)
 }
 
 export interface RecipeDefinition {
@@ -205,11 +218,19 @@ export interface UpgradeDefinition {
   effectLabels: [string, string, string];
 }
 
+export interface ApplianceDefinition {
+  id: ApplianceId;
+  name: string;
+  description: string;
+  cost: number;
+}
+
 export interface PlayerProgress {
   coins: number;
   unlockedLevel: number;
   levelStars: Record<number, number>;
   upgrades: Record<UpgradeId, number>;
+  ownedAppliances: Record<ApplianceId, number>;
   soundEnabled: boolean;
   customization: RestaurantCustomization;
 }
@@ -256,6 +277,7 @@ export interface NetworkInputPacket {
   moveZ: number;
   actionSeq: number; // Increments on every actionPressed so edge taps are never missed
   actionHeld: boolean;
+  dashSeq?: number; // Increments on every dashPressed
   ts: number;
 }
 

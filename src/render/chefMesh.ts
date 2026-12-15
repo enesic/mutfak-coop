@@ -29,6 +29,8 @@ export class ChefVisual {
   private readonly toqueGroup: THREE.Group;
   private readonly bandanaGroup: THREE.Group;
   private readonly crownGroup: THREE.Group;
+  private readonly dashDustGroup: THREE.Group;
+  private readonly dashDustPuffs: THREE.Mesh[] = [];
 
   private currentColor: ChefColorId;
   private currentHat: ChefHatStyle;
@@ -38,6 +40,7 @@ export class ChefVisual {
   private hasInitialized = false;
   private walkPhase = 0;
   private workPhase = 0;
+  private dashDustTimer = 0;
 
   constructor(
     colorIndex: 0 | 1,
@@ -136,6 +139,16 @@ export class ChefVisual {
     this.carryAnchor = new THREE.Group();
     this.carryAnchor.position.set(0, 0.48, 0.42);
     this.bodyRig.add(this.carryAnchor);
+
+    // 3 pooled tiny cream dust-puff spheres trailing behind chef's feet when dashing
+    this.dashDustGroup = new THREE.Group();
+    this.dashDustGroup.visible = false;
+    for (let i = 0; i < 3; i++) {
+      const puff = new THREE.Mesh(assets.bubbleSphere, assets.dashDust);
+      this.dashDustGroup.add(puff);
+      this.dashDustPuffs.push(puff);
+    }
+    this.facingGroup.add(this.dashDustGroup);
   }
 
   private buildToqueHat(outfitMat: THREE.MeshLambertMaterial): THREE.Group {
@@ -327,17 +340,50 @@ export class ChefVisual {
     }
     this.facingGroup.rotation.y = this.currentRotY;
 
+    // Dash sprint pose & pooled cream dust-puff trail behind feet
+    const isDashing = (player.dashTimer ?? 0) > 0;
+    if (isDashing) {
+      this.bodyRig.rotation.x = 0.28;
+      this.dashDustTimer = 0.14;
+    } else {
+      const leanSettle = dt > 0 ? Math.min(1, 16 * dt) : 1;
+      this.bodyRig.rotation.x += (0 - this.bodyRig.rotation.x) * leanSettle;
+      if (this.dashDustTimer > 0) {
+        this.dashDustTimer = Math.max(0, this.dashDustTimer - Math.max(0, dt));
+      }
+    }
+
+    if (this.dashDustTimer > 0) {
+      this.dashDustGroup.visible = true;
+      const fade = isDashing ? 1 : Math.min(1, this.dashDustTimer / 0.14);
+      const count = this.dashDustPuffs.length;
+      for (let i = 0; i < count; i++) {
+        const puff = this.dashDustPuffs[i];
+        const phase = (elapsedTime * 5.2 + i / count) % 1;
+        const spreadX = (i - 1) * 0.11 + Math.sin(elapsedTime * 16 + i * 2.1) * 0.03;
+        puff.position.set(
+          spreadX,
+          0.08 + phase * 0.18,
+          -0.16 - phase * 0.56
+        );
+        const s = (Math.sin(phase * Math.PI) * 1.75 + 0.25) * fade;
+        puff.scale.setScalar(s);
+      }
+    } else {
+      this.dashDustGroup.visible = false;
+    }
+
     // Walking bob & waddle animation
-    if (player.isMoving) {
-      this.walkPhase += dt * 13.5;
+    if (player.isMoving || isDashing) {
+      this.walkPhase += dt * (isDashing ? 23 : 13.5);
       const stride = Math.sin(this.walkPhase);
       const bounce = Math.abs(stride);
-      this.bodyRig.position.y = bounce * 0.065;
+      this.bodyRig.position.y = bounce * (isDashing ? 0.085 : 0.065);
       this.bodyRig.rotation.z = stride * 0.065;
-      this.leftFoot.position.z = 0.02 + stride * 0.09;
-      this.rightFoot.position.z = 0.02 - stride * 0.09;
-      this.leftFoot.position.y = 0.06 + Math.max(0, stride) * 0.03;
-      this.rightFoot.position.y = 0.06 + Math.max(0, -stride) * 0.03;
+      this.leftFoot.position.z = 0.02 + stride * (isDashing ? 0.12 : 0.09);
+      this.rightFoot.position.z = 0.02 - stride * (isDashing ? 0.12 : 0.09);
+      this.leftFoot.position.y = 0.06 + Math.max(0, stride) * 0.035;
+      this.rightFoot.position.y = 0.06 + Math.max(0, -stride) * 0.035;
     } else {
       const settle = Math.min(1, 14 * dt);
       this.bodyRig.position.y += (0 - this.bodyRig.position.y) * settle;

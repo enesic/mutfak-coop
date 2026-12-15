@@ -1,10 +1,15 @@
 import {
   LEVELS,
+  getApplianceIdFromChar,
   getLevel,
+  placeApplianceOnLayout,
+  removeApplianceFromLayout,
+  rotateConveyorOnLayout,
   swapLayoutTiles,
   validateCustomLayout
 } from './game/levels';
 import {
+  DASH_COOLDOWN,
   addPlayer,
   applyCustomizationPreview,
   createInitialState,
@@ -15,7 +20,9 @@ import {
   stepSimulation
 } from './game/simulation';
 import {
+  APPLIANCES,
   UPGRADES,
+  buyAppliance,
   buyUpgrade,
   loadProgress,
   recordShiftResult,
@@ -28,6 +35,7 @@ import { InputController } from './ui/controls';
 import { GameHUD } from './ui/hud';
 import { SoundEngine } from './ui/sound';
 import type {
+  ApplianceId,
   GameState,
   PlayerInput,
   RestaurantCustomization,
@@ -53,6 +61,14 @@ function getStationTurkishLabel(station: StationState | null | undefined): strin
       return 'Kesme Tahtası';
     case 'stove':
       return 'Ocak';
+    case 'safety_hob':
+      return 'Güvenli Ocak';
+    case 'mixer':
+      return 'Otomatik Mikser';
+    case 'dishwasher':
+      return 'Bulaşık Makinesi';
+    case 'conveyor':
+      return 'Taşıyıcı Bant';
     case 'sink':
       return 'Lavabo';
     case 'plate_rack':
@@ -113,6 +129,7 @@ function bootstrap(): void {
 
   let designLevelId = 1;
   let selectedDesignTile: { gx: number; gz: number } | null = null;
+  let placementAppliance: ApplianceId | null = null;
 
   const unlockAudioOnce = (): void => {
     sound.unlock();
@@ -156,10 +173,15 @@ function bootstrap(): void {
     input.setVisible(true);
   };
 
-  const clearDesignSelection = (errorMessage: string | null = null): void => {
+  const clearDesignSelection = (errorMessage: string | null = null, keepPlacement = false): void => {
     selectedDesignTile = null;
+    if (!keepPlacement) placementAppliance = null;
     scene.setDesignSelection(null);
-    hud.setDesignFeedback(null, errorMessage);
+    hud.setDesignFeedback(null, errorMessage, {
+      canRotate: false,
+      canRemove: false,
+      placementAppliance
+    });
   };
 
   const hud = new GameHUD(hudRoot, overlayRoot, {
@@ -179,6 +201,15 @@ function bootstrap(): void {
       if (buyUpgrade(progress, id)) {
         saveProgress(progress);
         state.upgrades = { ...progress.upgrades };
+        sound.play('serve_ok');
+      } else {
+        sound.play('serve_wrong');
+      }
+    },
+    onBuyAppliance: (id: ApplianceId) => {
+      sound.unlock();
+      if (buyAppliance(progress, id)) {
+        saveProgress(progress);
         sound.play('serve_ok');
       } else {
         sound.play('serve_wrong');
@@ -277,10 +308,89 @@ function bootstrap(): void {
         }
         applyCustomizationPreview(state, state.levelId, progress.customization);
       }
+    },
+    onSelectPlacementAppliance: (id: ApplianceId | null) => {
+      sound.unlock();
+      placementAppliance = id;
+      selectedDesignTile = null;
+      scene.setDesignSelection(null);
+      hud.setDesignFeedback(null, null, {
+        canRotate: false,
+        canRemove: false,
+        placementAppliance: id
+      });
+      sound.play('pickup');
+    },
+    onRotateSelectedConveyor: () => {
+      if (!selectedDesignTile) return;
+      sound.unlock();
+      const level = getLevel(designLevelId);
+      const currentLayout = progress.customization.customLayouts[designLevelId] ?? level.layout;
+      const rotated = rotateConveyorOnLayout(
+        currentLayout,
+        selectedDesignTile.gx,
+        selectedDesignTile.gz
+      );
+      if (!rotated) {
+        sound.play('serve_wrong');
+        return;
+      }
+      progress = {
+        ...progress,
+        customization: {
+          ...progress.customization,
+          customLayouts: {
+            ...progress.customization.customLayouts,
+            [designLevelId]: rotated
+          }
+        }
+      };
+      saveProgress(progress);
+      applyCustomizationPreview(state, designLevelId, progress.customization);
+      sound.play('pickup');
+    },
+    onRemoveSelectedAppliance: () => {
+      if (!selectedDesignTile) return;
+      sound.unlock();
+      const level = getLevel(designLevelId);
+      const currentLayout = progress.customization.customLayouts[designLevelId] ?? level.layout;
+      const result = removeApplianceFromLayout(
+        currentLayout,
+        selectedDesignTile.gx,
+        selectedDesignTile.gz
+      );
+      if (!result) {
+        sound.play('serve_wrong');
+        return;
+      }
+      const check = validateCustomLayout(result.layout, level);
+      if (!check.valid) {
+        sound.play('serve_wrong');
+        clearDesignSelection(check.reason ?? 'Bu alet kaldırılamaz!');
+        return;
+      }
+      progress = {
+        ...progress,
+        ownedAppliances: {
+          ...progress.ownedAppliances,
+          [result.removed]: (progress.ownedAppliances[result.removed] ?? 0) + 1
+        },
+        customization: {
+          ...progress.customization,
+          customLayouts: {
+            ...progress.customization.customLayouts,
+            [designLevelId]: result.layout
+          }
+        }
+      };
+      saveProgress(progress);
+      applyCustomizationPreview(state, designLevelId, progress.customization);
+      clearDesignSelection(null);
+      sound.play('drop');
     }
   });
 
-  // 3D Canvas Tap-to-Swap in Restaurant Layout Designer
+  // 3D Canvas Tap-to-Swap & Blueprint Placement in Restaurant Layout Designer
   canvas.addEventListener('pointerdown', (ev: PointerEvent) => {
     if (!hud.isLayoutDesignerOpen()) return;
     sound.unlock();
@@ -293,7 +403,49 @@ function bootstrap(): void {
 
     const level = getLevel(designLevelId);
     const currentLayout = progress.customization.customLayouts[designLevelId] ?? level.layout;
-    const hitChar = currentLayout[hit.gz]?.[hit.gx];
+    const hitChar = currentLayout[hit.gz]?.[hit.gx] ?? '';
+
+    // Blueprint placement mode
+    if (placementAppliance) {
+      const owned = progress.ownedAppliances[placementAppliance] ?? 0;
+      if (owned <= 0) {
+        sound.play('serve_wrong');
+        clearDesignSelection('Envanterde bu aletten kalmadı!', false);
+        return;
+      }
+      const placed = placeApplianceOnLayout(currentLayout, hit.gx, hit.gz, placementAppliance);
+      if (!placed) {
+        sound.play('serve_wrong');
+        clearDesignSelection('Sadece boş tezgâhlara yerleştirebilirsin!', true);
+        return;
+      }
+      const check = validateCustomLayout(placed, level);
+      if (!check.valid) {
+        sound.play('serve_wrong');
+        clearDesignSelection(check.reason ?? 'Bu yerleşim geçersiz!', true);
+        return;
+      }
+      const remaining = owned - 1;
+      progress = {
+        ...progress,
+        ownedAppliances: {
+          ...progress.ownedAppliances,
+          [placementAppliance]: remaining
+        },
+        customization: {
+          ...progress.customization,
+          customLayouts: {
+            ...progress.customization.customLayouts,
+            [designLevelId]: placed
+          }
+        }
+      };
+      saveProgress(progress);
+      applyCustomizationPreview(state, designLevelId, progress.customization);
+      clearDesignSelection(null, remaining > 0);
+      sound.play('serve_ok');
+      return;
+    }
 
     if (hitChar === '1' || hitChar === '2' || hitChar === 'E') {
       sound.play('serve_wrong');
@@ -305,7 +457,12 @@ function bootstrap(): void {
       selectedDesignTile = hit;
       scene.setDesignSelection(hit);
       const st = getStation(state, hit.gx, hit.gz);
-      hud.setDesignFeedback(getStationTurkishLabel(st), null);
+      const applianceId = getApplianceIdFromChar(hitChar);
+      hud.setDesignFeedback(getStationTurkishLabel(st), null, {
+        canRotate: st?.type === 'conveyor',
+        canRemove: applianceId !== null,
+        placementAppliance: null
+      });
       sound.play('pickup');
       return;
     }
@@ -399,7 +556,8 @@ function bootstrap(): void {
                   moveX: polled.moveX,
                   moveZ: polled.moveZ,
                   actionPressed: false,
-                  actionHeld: polled.actionHeld
+                  actionHeld: polled.actionHeld,
+                  dashPressed: false
                 }
           };
           if (guestPolled) {
@@ -409,14 +567,21 @@ function bootstrap(): void {
                   moveX: guestPolled.moveX,
                   moveZ: guestPolled.moveZ,
                   actionPressed: false,
-                  actionHeld: guestPolled.actionHeld
+                  actionHeld: guestPolled.actionHeld,
+                  dashPressed: false
                 };
           }
           stepSimulation(state, FIXED_DT, stepInputs);
           firstSubstep = false;
           accumulator -= FIXED_DT;
         }
-        if (firstSubstep && (polled.actionPressed || guestPolled?.actionPressed)) {
+        if (
+          firstSubstep &&
+          (polled.actionPressed ||
+            polled.dashPressed ||
+            guestPolled?.actionPressed ||
+            guestPolled?.dashPressed)
+        ) {
           const stepInputs: Record<string, PlayerInput> = { [HOST_PLAYER_ID]: polled };
           if (guestPolled) {
             stepInputs[GUEST_PLAYER_ID] = guestPolled;
@@ -453,12 +618,14 @@ function bootstrap(): void {
     const localPlayer = state.players[localId];
     if (localPlayer) {
       input.setActionContext(localPlayer.actionContext);
+      input.setDashCooldown(localPlayer.dashCooldown ?? 0, DASH_COOLDOWN);
     } else {
       input.setActionContext('NONE');
+      input.setDashCooldown(0, DASH_COOLDOWN);
     }
 
     scene.sync(state, dt);
-    hud.update(state, progress, LEVELS, UPGRADES, lobby, project, currentFps);
+    hud.update(state, progress, LEVELS, UPGRADES, APPLIANCES, lobby, project, currentFps);
 
     requestAnimationFrame(frame);
   };

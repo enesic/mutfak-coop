@@ -995,3 +995,224 @@ html, body, #app {
   .rbook-arr { font-size: 11px; }
   .rbook-coin { font-size: 10px; padding: 1px 5px 1px 3px; }
 }
+
+/* Phase 5B: Dash button, Shop tabs/appliances, Designer Blueprint Palette */
+.dash-btn {
+  position: absolute;
+  right: calc(100% + 10px);
+  bottom: 48%;
+  width: clamp(58px, 13.5vmin, 84px);
+  height: clamp(58px, 13.5vmin, 84px);
+  border-radius: 50%;
+  border: 3.5px solid var(--espresso);
+  background: radial-gradient(circle at 35% 28%, #8be8ff, #26a9e0);
+  box-shadow: 0 5px 0 var(--espresso), 0 8px 12px rgba(0, 0, 0, 0.28);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 0;
+  overflow: hidden;
+  font-family: inherit;
+  font-weight: 900;
+  color: #fff;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: pointer;
+  transition: transform 0.06s, box-shadow 0.06s, filter 0.15s, opacity 0.15s;
+}
+.dash-btn.pressed {
+  transform: translateY(4px);
+  box-shadow: 0 1px 0 var(--espresso), 0 3px 6px rgba(0, 0, 0, 0.25);
+}
+.dash-btn.on-cooldown {
+  filter: saturate(0.45) brightness(0.86);
+  opacity: 0.78;
+}
+.dash-cd-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0%;
+  background: rgba(20, 32, 48, 0.45);
+  pointer-events: none;
+  transition: height 0.06s linear;
+}
+.dash-icon {
+  position: relative;
+  z-index: 1;
+  width: 48%;
+  height: 48%;
+  pointer-events: none;
+}
+.dash-label {
+  position: relative;
+  z-index: 1;
+  font-size: clamp(9px, 1.9vmin, 12px);
+  letter-spacing: 0.4px;
+  line-height: 1;
+  -webkit-text-stroke: 0.7px var(--espresso);
+  paint-order: stroke fill;
+  pointer-events: none;
+}
+
+.shop-tabs {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.app-row {
+  gap: 10px;
+}
+.app-owned {
+  font-size: 11px;
+  background: #fff3c4;
+  border: 2px solid var(--espresso);
+  border-radius: 999px;
+  padding: 1px 9px;
+}
+
+.des-bottom-col {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  padding: 6px 10px;
+}
+.des-bottom-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.des-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.rotate-btn {
+  background: linear-gradient(#9ef0e6, #32c2b4);
+}
+.remove-btn {
+  background: linear-gradient(#ffd4cc, #f28d7f);
+}
+.des-palette {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-top: 2px dashed rgba(58, 42, 29, 0.22);
+  padding-top: 5px;
+}
+.des-pal-lbl {
+  font-size: 11px;
+  font-weight: 900;
+  opacity: 0.78;
+  white-space: nowrap;
+}
+.bp-list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+.bp-pill {
+  flex: 1 1 0;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-family: inherit;
+  font-weight: 800;
+  font-size: 12px;
+  color: var(--espresso);
+  background: #f6ecd7;
+  border: 2.5px solid var(--espresso);
+  border-radius: 999px;
+  padding: 3px 8px;
+  box-shadow: 0 3px 0 var(--espresso);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.06s, background 0.12s;
+}
+.bp-pill:active:not([disabled]) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--espresso);
+}
+.bp-pill.sel {
+  background: #ffe388;
+  box-shadow: 0 3px 0 var(--espresso), 0 0 0 2.5px #ff9a2e;
+}
+.bp-pill.empty {
+  opacity: 0.52;
+  filter: grayscale(0.5);
+}
+.bp-pill[disabled] {
+  cursor: default;
+}
+.bp-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bp-cnt {
+  flex: none;
+  min-width: 19px;
+  height: 19px;
+  line-height: 19px;
+  text-align: center;
+  border-radius: 999px;
+  background: var(--espresso);
+  color: var(--cream);
+  font-size: 11px;
+  font-weight: 900;
+  padding: 0 4px;
+  box-sizing: border-box;
+}
+.bp-pill.sel .bp-cnt {
+  background: #d95a1e;
+}
+
+@media (max-height: 460px) {
+  .dash-btn {
+    right: calc(100% + 6px);
+    bottom: 46%;
+  }
+  .app-card .up-desc {
+    display: block;
+    font-size: 9.5px;
+    min-height: 0;
+    line-height: 1.1;
+  }
+  .app-owned {
+    font-size: 10px;
+    padding: 1px 7px;
+  }
+  .des-bottom-col {
+    padding: 4px 8px;
+    gap: 3px;
+  }
+  .des-palette {
+    padding-top: 3px;
+    gap: 4px;
+  }
+  .des-pal-lbl {
+    font-size: 10px;
+  }
+  .bp-pill {
+    font-size: 10px;
+    padding: 2px 6px;
+    gap: 3px;
+  }
+  .bp-cnt {
+    min-width: 16px;
+    height: 16px;
+    line-height: 16px;
+    font-size: 10px;
+  }
+}

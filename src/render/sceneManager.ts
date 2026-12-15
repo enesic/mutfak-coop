@@ -119,6 +119,10 @@ export class KitchenSceneManager {
     this.sync(initialState, 0);
   }
 
+  private getStationSignature(s: GameState['stations'][number]): string {
+    return `${s.type}:${s.crateIngredient ?? ''}:${s.dir ?? 0}:${s.gx},${s.gz}`;
+  }
+
   private hasLayoutChanged(state: GameState): boolean {
     const nextCounterStyle = state.counterStyle ?? 'oak';
     if (
@@ -132,8 +136,7 @@ export class KitchenSceneManager {
       return true;
     }
     for (const s of state.stations) {
-      const sig = `${s.type}:${s.crateIngredient ?? ''}:${s.gx},${s.gz}`;
-      if (this.stationSignatures.get(s.id) !== sig) {
+      if (this.stationSignatures.get(s.id) !== this.getStationSignature(s)) {
         return true;
       }
     }
@@ -155,10 +158,7 @@ export class KitchenSceneManager {
     this.counterStyle = state.counterStyle ?? 'oak';
     this.lastStationCount = state.stations.length;
     for (const s of state.stations) {
-      this.stationSignatures.set(
-        s.id,
-        `${s.type}:${s.crateIngredient ?? ''}:${s.gx},${s.gz}`
-      );
+      this.stationSignatures.set(s.id, this.getStationSignature(s));
     }
 
     const palette = this.assets.getThemePalette(state.theme);

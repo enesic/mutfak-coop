@@ -1,4 +1,4 @@
-import type { IngredientType, LevelDefinition, RecipeId, StationType } from '../types/game';
+import type { ApplianceId, IngredientType, LevelDefinition, RecipeId, StationDirection, StationType } from '../types/game';
 import { ingredientsForRecipe, recipeNeedsStove } from './recipes';
 
 export const LAYOUT_WIDTH = 12;
@@ -12,9 +12,11 @@ export const LAYOUT_HEIGHT = 9;
  *   U  dining table     E  entrance door   P  plant
  *   L  lettuce crate    T  tomato crate    M  meat crate       B  bun crate   C  cheese crate
  *   A  dough crate
+ *   >  conveyor (+X)    v  conveyor (+Z)   <  conveyor (-X)   ^  conveyor (-Z)
+ *   Z  auto-mixer       H  dishwasher      F  safety hob
  *   1  P1 spawn (floor) 2  P2 spawn (floor)
  */
-export const LAYOUT_LEGEND: Record<string, { type: StationType; crate?: IngredientType }> = {
+export const LAYOUT_LEGEND: Record<string, { type: StationType; crate?: IngredientType; dir?: StationDirection }> = {
   '.': { type: 'floor' },
   '1': { type: 'floor' },
   '2': { type: 'floor' },
@@ -22,6 +24,13 @@ export const LAYOUT_LEGEND: Record<string, { type: StationType; crate?: Ingredie
   '#': { type: 'counter' },
   K: { type: 'cutting_board' },
   S: { type: 'stove' },
+  F: { type: 'safety_hob' },
+  Z: { type: 'mixer' },
+  H: { type: 'dishwasher' },
+  '>': { type: 'conveyor', dir: 0 },
+  v: { type: 'conveyor', dir: 1 },
+  '<': { type: 'conveyor', dir: 2 },
+  '^': { type: 'conveyor', dir: 3 },
   W: { type: 'sink' },
   R: { type: 'plate_rack' },
   D: { type: 'plate_return' },
@@ -37,6 +46,38 @@ export const LAYOUT_LEGEND: Record<string, { type: StationType; crate?: Ingredie
   C: { type: 'crate', crate: 'cheese' },
   A: { type: 'crate', crate: 'dough' },
 };
+
+export const APPLIANCE_CHAR_MAP: Record<ApplianceId, string> = {
+  conveyor: '>',
+  mixer: 'Z',
+  dishwasher: 'H',
+  safety_hob: 'F',
+};
+
+const CONVEYOR_ROTATION: Record<string, string> = {
+  '>': 'v',
+  v: '<',
+  '<': '^',
+  '^': '>',
+};
+
+export function getApplianceIdFromChar(ch: string): ApplianceId | null {
+  switch (ch) {
+    case '>':
+    case 'v':
+    case '<':
+    case '^':
+      return 'conveyor';
+    case 'Z':
+      return 'mixer';
+    case 'H':
+      return 'dishwasher';
+    case 'F':
+      return 'safety_hob';
+    default:
+      return null;
+  }
+}
 
 /** Codes that chefs must be able to reach (adjacent to walkable floor). */
 const FUNCTIONAL_CODES = new Set(['K', 'S', 'W', 'R', 'D', 'O', 'X', 'U', 'L', 'T', 'M', 'B', 'C', 'A']);
@@ -134,7 +175,7 @@ export const LEVELS: LevelDefinition[] = [
       '#####..#####',
       'K..........S',
       'K...#..#...S',
-      '#...1..2...X',
+      'Z...1..2...X',
       '#..........#',
       '#ATCM##WR###',
     ],
@@ -155,8 +196,8 @@ export const LEVELS: LevelDefinition[] = [
       'K..........S',
       'K..#....#..S',
       '#..#1..2#..X',
-      '#..........#',
-      '#LTMBCA#WR##',
+      '#..........F',
+      '#LTMBCA#WRH#',
     ],
   },
 ];
@@ -213,6 +254,48 @@ export function swapLayoutTiles(layout: string[], ax: number, az: number, bx: nu
   rows[az][ax] = chB;
   rows[bz][bx] = chA;
   return rows.map((row) => row.join(''));
+}
+
+function isValidCoord(gx: number, gz: number): boolean {
+  return Number.isInteger(gx) && Number.isInteger(gz) && gx >= 0 && gx < LAYOUT_WIDTH && gz >= 0 && gz < LAYOUT_HEIGHT;
+}
+
+/** Places an appliance onto a plain '#' counter tile; returns null if invalid or tile is not '#'. */
+export function placeApplianceOnLayout(
+  layout: string[],
+  gx: number,
+  gz: number,
+  appliance: ApplianceId,
+): string[] | null {
+  if (!hasLayoutShape(layout) || !isValidCoord(gx, gz)) return null;
+  if (layout[gz][gx] !== '#') return null;
+  const rows = layout.map((row) => row.split(''));
+  rows[gz][gx] = APPLIANCE_CHAR_MAP[appliance];
+  return rows.map((row) => row.join(''));
+}
+
+/** Rotates a conveyor tile clockwise ('>' -> 'v' -> '<' -> '^' -> '>'); returns null if tile is not a conveyor. */
+export function rotateConveyorOnLayout(layout: string[], gx: number, gz: number): string[] | null {
+  if (!hasLayoutShape(layout) || !isValidCoord(gx, gz)) return null;
+  const next = CONVEYOR_ROTATION[layout[gz][gx]];
+  if (!next) return null;
+  const rows = layout.map((row) => row.split(''));
+  rows[gz][gx] = next;
+  return rows.map((row) => row.join(''));
+}
+
+/** Removes an appliance tile ('>', 'v', '<', '^', 'Z', 'H', 'F') back into a '#' counter; returns null otherwise. */
+export function removeApplianceFromLayout(
+  layout: string[],
+  gx: number,
+  gz: number,
+): { layout: string[]; removed: ApplianceId } | null {
+  if (!hasLayoutShape(layout) || !isValidCoord(gx, gz)) return null;
+  const removed = getApplianceIdFromChar(layout[gz][gx]);
+  if (!removed) return null;
+  const rows = layout.map((row) => row.split(''));
+  rows[gz][gx] = '#';
+  return { layout: rows.map((row) => row.join('')), removed };
 }
 
 interface LayoutAnalysis {
@@ -333,10 +416,15 @@ export function validateCustomLayout(
 
   if ((a.allCodes.get('E') ?? 0) !== 1) return { valid: false, reason: 'Restoranın tek bir giriş kapısı olmalı!' };
 
-  for (const ch of ['R', 'W', 'X']) {
+  for (const ch of ['R', 'X']) {
     if ((a.allCodes.get(ch) ?? 0) !== 1) return { valid: false, reason: 'Zorunlu mutfak istasyonları eksik!' };
     if ((a.reachableCodes.get(ch) ?? 0) < 1) return { valid: false, reason: 'Bazı istasyonlara şefler ulaşamıyor!' };
   }
+  const washAll = (a.allCodes.get('W') ?? 0) + (a.allCodes.get('H') ?? 0);
+  const washReachable = (a.reachableCodes.get('W') ?? 0) + (a.reachableCodes.get('H') ?? 0);
+  if (washAll < 1) return { valid: false, reason: 'Zorunlu mutfak istasyonları eksik!' };
+  if (washReachable < 1) return { valid: false, reason: 'Bazı istasyonlara şefler ulaşamıyor!' };
+
   for (const ch of ['O', 'D']) {
     if ((a.allCodes.get(ch) ?? 0) > 1) return { valid: false, reason: 'Zorunlu mutfak istasyonları eksik!' };
   }
@@ -344,10 +432,14 @@ export function validateCustomLayout(
   if ((a.reachableCodes.get('U') ?? 0) < 1) return { valid: false, reason: 'Müşteri masasına ulaşılamıyor!' };
   if (!tablesHaveSeats(layout)) return { valid: false, reason: 'Masaların kuzeyinde müşteri sandalyesi için yer olmalı!' };
 
-  if ((a.reachableCodes.get('K') ?? 0) < 1) return { valid: false, reason: 'Kesme tahtasına ulaşılamıyor!' };
+  if ((a.reachableCodes.get('K') ?? 0) + (a.reachableCodes.get('Z') ?? 0) < 1) {
+    return { valid: false, reason: 'Kesme tahtasına ulaşılamıyor!' };
+  }
 
   const req = levelRequirements(level);
-  if (req.needsStove && (a.reachableCodes.get('S') ?? 0) < 1) return { valid: false, reason: 'Ocağa ulaşılamıyor!' };
+  if (req.needsStove && (a.reachableCodes.get('S') ?? 0) + (a.reachableCodes.get('F') ?? 0) < 1) {
+    return { valid: false, reason: 'Ocağa ulaşılamıyor!' };
+  }
 
   for (const ing of req.crates) {
     const code = CRATE_CODE[ing];

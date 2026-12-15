@@ -13,6 +13,7 @@ import type {
   RecipeId,
   RestaurantCustomization,
   SfxType,
+  StationDirection,
   StationState,
   StationType,
   UpgradeId,
@@ -62,6 +63,12 @@ export const WASH_TIME = 1.8;
 export const COOK_TIME = 4.5;
 export const POT_COOK_TIME = 5.0;
 export const BURN_TIME = 6.0;
+export const MIXER_CHOP_TIME = 2.0;
+export const DISHWASHER_WASH_TIME = 2.2;
+export const CONVEYOR_TIME = 0.85;
+export const DASH_DURATION = 0.18;
+export const DASH_COOLDOWN = 1.35;
+export const DASH_SPEED_MULT = 2.4;
 export const PLATE_RETURN_DELAY = 6.0;
 export const ORDER_SPAWN_INTERVAL = 11;
 export const MAX_ORDERS = 4;
@@ -116,7 +123,8 @@ function makeStationsFromLayout(layout: string[], includePot: boolean): StationS
         isActive: false,
       };
       if (cell.crate) s.crateIngredient = cell.crate;
-      if (includePot && !potPlaced && cell.type === 'stove') {
+      if (cell.dir !== undefined) s.dir = cell.dir;
+      if (includePot && !potPlaced && (cell.type === 'stove' || cell.type === 'safety_hob')) {
         s.item = createPot();
         potPlaced = true;
       }
@@ -156,6 +164,8 @@ export function createPlayer(
     targetStationId: null,
     actionContext: 'NONE',
     isWorking: false,
+    dashTimer: 0,
+    dashCooldown: 0,
   };
 }
 
@@ -389,8 +399,8 @@ function takeItem(s: StationState): ItemState | null {
 function placeItem(s: StationState, item: ItemState): void {
   s.item = item;
   resetStationWork(s);
-  // Cooked meat or cooked pot dropped back on a stove resumes its burn countdown.
-  if (s.type === 'stove') {
+  // Cooked meat or cooked pot dropped back on a stove resumes its burn countdown (safety_hob keeps progress=1 safely).
+  if (s.type === 'stove' || s.type === 'safety_hob') {
     if (item.kind === 'ingredient' && item.prep === 'cooked') s.progress = 1;
     else if (item.kind === 'pot' && item.prep === 'cooked') s.progress = 1;
   }
@@ -416,13 +426,18 @@ function isPot(item: ItemState | null): item is PotItem {
 function canPlaceOn(s: StationState, item: ItemState): boolean {
   switch (s.type) {
     case 'counter':
+    case 'conveyor':
       return true;
     case 'cutting_board':
       return item.kind === 'ingredient';
+    case 'mixer':
+      return canChop(item);
     case 'stove':
+    case 'safety_hob':
       if (item.kind === 'pot') return true;
       return canCook(item) || isCookedStoveItem(item);
     case 'sink':
+    case 'dishwasher':
       return isDirtyPlate(item);
     default:
       return false;
@@ -430,7 +445,16 @@ function canPlaceOn(s: StationState, item: ItemState): boolean {
 }
 
 function isSurface(type: StationType): boolean {
-  return type === 'counter' || type === 'cutting_board' || type === 'stove' || type === 'sink';
+  return (
+    type === 'counter' ||
+    type === 'cutting_board' ||
+    type === 'stove' ||
+    type === 'safety_hob' ||
+    type === 'mixer' ||
+    type === 'dishwasher' ||
+    type === 'conveyor' ||
+    type === 'sink'
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -487,13 +511,14 @@ export function computeActionContext(
     if (!it) return 'NONE';
     if (s.type === 'cutting_board' && canChop(it)) return 'CHOP';
     if (s.type === 'sink' && isDirtyPlate(it)) return 'WASH';
+    if (s.type === 'dishwasher' && isDirtyPlate(it)) return 'NONE';
     return 'PICK_UP';
   }
   if (!it) {
     if (!canPlaceOn(s, c)) return 'NONE';
-    if (s.type === 'cutting_board' && canChop(c)) return 'CHOP';
-    if (s.type === 'sink') return 'WASH';
-    if (s.type === 'stove' && (canCook(c) || (isPot(c) && canCookPot(c)))) return 'COOK';
+    if ((s.type === 'cutting_board' || s.type === 'mixer') && canChop(c)) return 'CHOP';
+    if (s.type === 'sink' || s.type === 'dishwasher') return 'WASH';
+    if ((s.type === 'stove' || s.type === 'safety_hob') && (canCook(c) || (isPot(c) && canCookPot(c)))) return 'COOK';
     return 'DROP';
   }
   // Both hands and station occupied — check combining / plating / pouring!
@@ -501,7 +526,7 @@ export function computeActionContext(
   if (c.kind === 'ingredient' && isCleanPlate(it) && canAddIngredientToPlate(it, c)) return 'PLATE';
   // Pot <-> chopped tomato
   if (isPot(it) && canAddToPot(it, c)) {
-    return s.type === 'stove' && it.count + 1 >= it.maxCount ? 'COOK' : 'PLATE';
+    return (s.type === 'stove' || s.type === 'safety_hob') && it.count + 1 >= it.maxCount ? 'COOK' : 'PLATE';
   }
   if (isPot(c) && canAddToPot(c, it)) return 'PLATE';
   // Cooked pot <-> clean empty plate (either direction)
@@ -824,9 +849,45 @@ function resolvePlayerCollisions(state: GameState, ids: string[]): void {
 }
 
 function movePlayer(state: GameState, p: PlayerState, input: PlayerInput, dt: number, speedMult: number): void {
+  let cooldown = Math.max(0, (p.dashCooldown ?? 0) - dt);
+  let dashTimer = p.dashTimer ?? 0;
+
+  if (input.dashPressed && cooldown <= 0) {
+    dashTimer = DASH_DURATION;
+    cooldown = DASH_COOLDOWN;
+    pushSfx(state, 'dash');
+  }
+  p.dashCooldown = cooldown;
+
   let mx = Number.isFinite(input.moveX) ? input.moveX : 0;
   let mz = Number.isFinite(input.moveZ) ? input.moveZ : 0;
   const len = Math.hypot(mx, mz);
+
+  if (dashTimer > 0) {
+    let dx: number;
+    let dz: number;
+    if (len >= 0.1) {
+      dx = mx / len;
+      dz = mz / len;
+      p.rotY = Math.atan2(dx, dz);
+    } else {
+      dx = Math.sin(p.rotY);
+      dz = Math.cos(p.rotY);
+    }
+    p.isMoving = true;
+    const speed = PLAYER_SPEED * speedMult * DASH_SPEED_MULT;
+    const dist = speed * dt;
+    const steps = Math.max(1, Math.ceil(dist / (PLAYER_RADIUS * 0.5)));
+    for (let i = 0; i < steps; i++) {
+      p.x += (dx * speed * dt) / steps;
+      p.z += (dz * speed * dt) / steps;
+      resolveTileCollisions(state, p);
+    }
+    p.dashTimer = Math.max(0, dashTimer - dt);
+    return;
+  }
+
+  p.dashTimer = 0;
   if (len < 0.1) {
     p.isMoving = false;
     return;
@@ -848,7 +909,7 @@ function movePlayer(state: GameState, p: PlayerState, input: PlayerInput, dt: nu
 }
 
 // ---------------------------------------------------------------------------
-// Stoves (meat + soup pot)
+// Stoves & Automation Appliances
 // ---------------------------------------------------------------------------
 function stepStove(state: GameState, s: StationState, dt: number, stoveSpeed: number): void {
   const it = s.item;
@@ -857,6 +918,7 @@ function stepStove(state: GameState, s: StationState, dt: number, stoveSpeed: nu
     s.isWarning = false;
     return;
   }
+  const isSafety = s.type === 'safety_hob';
 
   // Case 1: Bare ingredients (burger patty, steak, pizza dough)
   if (it.kind === 'ingredient') {
@@ -869,10 +931,18 @@ function stepStove(state: GameState, s: StationState, dt: number, stoveSpeed: nu
         it.ingredient = cooked.ingredient;
         it.prep = cooked.prep;
         s.burnProgress = 0;
-        s.isWarning = true;
+        s.isWarning = !isSafety;
+        if (isSafety) s.isActive = false;
         pushSfx(state, 'cook_done');
       }
     } else if (isCookedStoveItem(it)) {
+      if (isSafety) {
+        s.progress = 1;
+        s.burnProgress = 0;
+        s.isWarning = false;
+        s.isActive = false;
+        return;
+      }
       s.isActive = true;
       s.isWarning = true;
       s.progress = 1;
@@ -905,10 +975,18 @@ function stepStove(state: GameState, s: StationState, dt: number, stoveSpeed: nu
         s.progress = 1;
         it.prep = 'cooked';
         s.burnProgress = 0;
-        s.isWarning = true;
+        s.isWarning = !isSafety;
+        if (isSafety) s.isActive = false;
         pushSfx(state, 'cook_done');
       }
     } else if (it.prep === 'cooked') {
+      if (isSafety) {
+        s.progress = 1;
+        s.burnProgress = 0;
+        s.isWarning = false;
+        s.isActive = false;
+        return;
+      }
       s.isActive = true;
       s.isWarning = true;
       s.progress = 1;
@@ -933,6 +1011,133 @@ function stepStove(state: GameState, s: StationState, dt: number, stoveSpeed: nu
 
   s.isActive = false;
   s.isWarning = false;
+}
+
+function stepMixer(state: GameState, s: StationState, dt: number, chopSpeed: number): void {
+  const it = s.item;
+  if (!it || !canChop(it)) {
+    s.isActive = false;
+    s.progress = 0;
+    return;
+  }
+  s.isActive = true;
+  s.progress += (dt * chopSpeed) / MIXER_CHOP_TIME;
+  if (s.progress >= 1) {
+    (it as IngredientItem).prep = 'chopped';
+    s.progress = 0;
+    s.isActive = false;
+    pushSfx(state, 'chop');
+  }
+}
+
+function stepDishwasher(state: GameState, s: StationState, dt: number, washSpeed: number): void {
+  const it = s.item;
+  if (!it || !isDirtyPlate(it)) {
+    s.isActive = false;
+    s.progress = 0;
+    return;
+  }
+  s.isActive = true;
+  s.progress += (dt * washSpeed) / DISHWASHER_WASH_TIME;
+  if (s.progress >= 1) {
+    s.item = newPlate(false);
+    s.progress = 0;
+    s.isActive = false;
+    pushEvent(state, 'plate_washed', 'Tabak yıkandı!', s);
+    pushSfx(state, 'wash_done');
+  }
+}
+
+const CONVEYOR_DIR_OFFSETS: Record<StationDirection, { dx: number; dz: number }> = {
+  0: { dx: 1, dz: 0 }, // +X East (>)
+  1: { dx: 0, dz: 1 }, // +Z South (v)
+  2: { dx: -1, dz: 0 }, // -X West (<)
+  3: { dx: 0, dz: -1 }, // -Z North (^)
+};
+
+function canConveyorPushTo(target: StationState, item: ItemState): boolean {
+  if (target.type === 'trash') return true;
+  if (target.item !== null) return false;
+  switch (target.type) {
+    case 'counter':
+    case 'conveyor':
+      return true;
+    case 'mixer':
+      return canChop(item);
+    case 'stove':
+    case 'safety_hob':
+      return canCook(item) || item.kind === 'pot';
+    case 'dishwasher':
+      return isDirtyPlate(item);
+    default:
+      return false;
+  }
+}
+
+function canConveyorPullFrom(source: StationState): boolean {
+  const it = source.item;
+  if (!it) return false;
+  if (source.type === 'mixer') {
+    return it.kind === 'ingredient' && it.prep === 'chopped';
+  }
+  if (source.type === 'stove' || source.type === 'safety_hob') {
+    if (it.kind === 'ingredient') return it.prep === 'cooked';
+    if (it.kind === 'pot') return it.prep === 'cooked';
+    return false;
+  }
+  if (source.type === 'dishwasher') {
+    return isCleanPlate(it);
+  }
+  return false;
+}
+
+function stepConveyors(state: GameState, dt: number): void {
+  const transferredThisTick = new Set<string>();
+
+  // Pass 1: Push items along conveyors
+  for (const s of state.stations) {
+    if (s.type !== 'conveyor') continue;
+    if (transferredThisTick.has(s.id)) continue;
+    if (!s.item) {
+      s.progress = 0;
+      s.isActive = false;
+      continue;
+    }
+
+    s.isActive = true;
+    s.progress = Math.min(1, s.progress + dt / CONVEYOR_TIME);
+    if (s.progress < 1) continue;
+
+    const offset = CONVEYOR_DIR_OFFSETS[s.dir ?? 0];
+    const target = getStation(state, s.gx + offset.dx, s.gz + offset.dz);
+    if (!target || !canConveyorPushTo(target, s.item)) continue;
+
+    if (target.type === 'trash') {
+      takeItem(s);
+    } else {
+      const moved = takeItem(s);
+      if (moved) {
+        placeItem(target, moved);
+        transferredThisTick.add(target.id);
+      }
+    }
+  }
+
+  // Pass 2: Pull finished items from behind (PlateUp! Grabber feel)
+  for (const s of state.stations) {
+    if (s.type !== 'conveyor') continue;
+    if (s.item !== null || transferredThisTick.has(s.id)) continue;
+
+    const offset = CONVEYOR_DIR_OFFSETS[s.dir ?? 0];
+    const behind = getStation(state, s.gx - offset.dx, s.gz - offset.dz);
+    if (!behind || !canConveyorPullFrom(behind)) continue;
+
+    const pulled = takeItem(behind);
+    if (pulled) {
+      placeItem(s, pulled);
+      transferredThisTick.add(s.id);
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1150,10 +1355,13 @@ export function stepSimulation(state: GameState, dt: number, inputs: Record<stri
     p.actionContext = computeActionContext(p, target, state);
   }
 
-  // 3) Stoves
+  // 3) Stoves & Automation appliances
   for (const s of state.stations) {
-    if (s.type === 'stove') stepStove(state, s, dt, mult.stoveSpeed);
+    if (s.type === 'stove' || s.type === 'safety_hob') stepStove(state, s, dt, mult.stoveSpeed);
+    else if (s.type === 'mixer') stepMixer(state, s, dt, mult.chopSpeed);
+    else if (s.type === 'dishwasher') stepDishwasher(state, s, dt, mult.washSpeed);
   }
+  stepConveyors(state, dt);
 
   // 4) Dirty plate returns (legacy serving window)
   const ret = state.stations.find((t) => t.type === 'plate_return');
@@ -1198,6 +1406,7 @@ export function stepSimulation(state: GameState, dt: number, inputs: Record<stri
     for (const id of ids) {
       state.players[id].isMoving = false;
       state.players[id].isWorking = false;
+      state.players[id].dashTimer = 0;
     }
   }
 }

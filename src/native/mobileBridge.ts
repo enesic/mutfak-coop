@@ -47,6 +47,7 @@ export function triggerHaptic(sfx: SfxType): void {
   switch (sfx) {
     case 'pickup':
     case 'drop':
+    case 'dash':
       void Haptics.impact({ style: ImpactStyle.Light }).catch(() => undefined);
       break;
     case 'chop':

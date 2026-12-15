@@ -1,4 +1,6 @@
 import type {
+  ApplianceDefinition,
+  ApplianceId,
   ChefColorId,
   ChefCustomization,
   ChefHatStyle,
@@ -56,6 +58,35 @@ export const UPGRADES: UpgradeDefinition[] = [
 
 export const UPGRADE_IDS: UpgradeId[] = UPGRADES.map((u) => u.id);
 
+export const APPLIANCES: ApplianceDefinition[] = [
+  {
+    id: 'conveyor',
+    name: 'Taşıyıcı Bant',
+    description: 'Eşyaları ok yönündeki tezgâha otomatik taşır',
+    cost: 60,
+  },
+  {
+    id: 'safety_hob',
+    name: 'Güvenli Ocak',
+    description: 'Yemekleri pişirir ama asla yakmaz!',
+    cost: 110,
+  },
+  {
+    id: 'mixer',
+    name: 'Otomatik Mikser',
+    description: 'Malzemeleri başında beklemeden doğrar',
+    cost: 120,
+  },
+  {
+    id: 'dishwasher',
+    name: 'Bulaşık Makinesi',
+    description: 'Kirli tabakları otomatik yıkar',
+    cost: 130,
+  },
+];
+
+export const APPLIANCE_IDS: ApplianceId[] = APPLIANCES.map((a) => a.id);
+
 export const PROGRESS_STORAGE_KEY = 'mutfak-coop-progress-v1';
 
 const VALID_THEMES = new Set<FloorTheme | 'level'>(['level', 'bistro', 'terracotta', 'diner', 'sage', 'royal']);
@@ -75,6 +106,10 @@ export interface UpgradeMultipliers {
 
 export function createDefaultUpgrades(): Record<UpgradeId, number> {
   return { fast_stove: 0, sharp_knife: 0, turbo_sink: 0, extra_time: 0, non_slip_shoes: 0 };
+}
+
+export function createDefaultAppliances(): Record<ApplianceId, number> {
+  return { conveyor: 2, mixer: 1, dishwasher: 0, safety_hob: 0 };
 }
 
 export function createDefaultCustomization(): RestaurantCustomization {
@@ -146,6 +181,7 @@ export function createDefaultProgress(): PlayerProgress {
     unlockedLevel: 1,
     levelStars: {},
     upgrades: createDefaultUpgrades(),
+    ownedAppliances: createDefaultAppliances(),
     soundEnabled: true,
     customization: createDefaultCustomization(),
   };
@@ -188,6 +224,26 @@ export function buyUpgrade(p: PlayerProgress, id: UpgradeId): boolean {
   return true;
 }
 
+export function getApplianceCost(id: ApplianceId): number | null {
+  const def = APPLIANCES.find((a) => a.id === id);
+  return def ? def.cost : null;
+}
+
+export function canBuyAppliance(p: PlayerProgress, id: ApplianceId): boolean {
+  const cost = getApplianceCost(id);
+  return cost !== null && p.coins >= cost;
+}
+
+/** Buys an automation appliance blueprint (mutates `p`). Returns true on success. */
+export function buyAppliance(p: PlayerProgress, id: ApplianceId): boolean {
+  const cost = getApplianceCost(id);
+  if (cost === null || p.coins < cost) return false;
+  p.coins -= cost;
+  if (!p.ownedAppliances) p.ownedAppliances = createDefaultAppliances();
+  p.ownedAppliances[id] = (p.ownedAppliances[id] ?? 0) + 1;
+  return true;
+}
+
 /**
  * Applies a finished shift (mutates and returns `p`): adds coins, keeps the best star count
  * for the level, and unlocks the next level when at least 1 star was earned.
@@ -224,6 +280,14 @@ export function normalizeProgress(raw: unknown): PlayerProgress {
   }
   if (r.upgrades && typeof r.upgrades === 'object') {
     for (const u of UPGRADES) d.upgrades[u.id] = clampLevel((r.upgrades as Record<string, unknown>)[u.id], u.maxLevel);
+  }
+  if (r.ownedAppliances && typeof r.ownedAppliances === 'object') {
+    for (const a of APPLIANCES) {
+      const rawCount = (r.ownedAppliances as Record<string, unknown>)[a.id];
+      if (typeof rawCount === 'number' && Number.isFinite(rawCount)) {
+        d.ownedAppliances[a.id] = Math.max(0, Math.min(99, Math.floor(rawCount)));
+      }
+    }
   }
   if (typeof r.soundEnabled === 'boolean') d.soundEnabled = r.soundEnabled;
   d.customization = normalizeCustomization(r.customization);

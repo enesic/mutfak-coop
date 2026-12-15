@@ -1,5 +1,5 @@
 import type { ActionContext, PlayerInput } from '../types/game';
-import { ACTION_LABELS, getActionIcon } from './icons';
+import { ACTION_LABELS, ICONS, getActionIcon } from './icons';
 
 const DEADZONE = 0.12;
 
@@ -10,6 +10,8 @@ export class InputController {
   private actionBtn: HTMLButtonElement;
   private iconEl: HTMLDivElement;
   private labelEl: HTMLDivElement;
+  private dashBtn: HTMLButtonElement;
+  private dashCdFill: HTMLDivElement;
 
   private joyPointer: number | null = null;
   private joyCx = 0;
@@ -22,6 +24,11 @@ export class InputController {
   private touchHeld = false;
   private pressedFlag = false;
 
+  private dashPointer: number | null = null;
+  private dashPressedFlag = false;
+  private keyDashHeld = false;
+  private lastDashCdPct = -1;
+
   private keys = new Set<string>();
   private keyActionHeld = false;
   private ctx: ActionContext = 'NONE';
@@ -31,12 +38,17 @@ export class InputController {
     this.root.classList.add('controls-root');
     this.root.innerHTML = `
       <div class="joy-zone"><div class="joy-base"><div class="joy-knob"></div></div></div>
-      <div class="action-zone"><button type="button" class="action-btn is-none" aria-label="Eylem"><div class="action-icon"></div><div class="action-label"></div></button></div>`;
+      <div class="action-zone">
+        <button type="button" class="dash-btn" aria-label="Hızlan"><div class="dash-cd-fill"></div><div class="dash-icon">${ICONS.dash}</div><div class="dash-label">HIZ</div></button>
+        <button type="button" class="action-btn is-none" aria-label="Eylem"><div class="action-icon"></div><div class="action-label"></div></button>
+      </div>`;
     this.joyBase = this.root.querySelector('.joy-base') as HTMLDivElement;
     this.joyKnob = this.root.querySelector('.joy-knob') as HTMLDivElement;
     this.actionBtn = this.root.querySelector('.action-btn') as HTMLButtonElement;
     this.iconEl = this.root.querySelector('.action-icon') as HTMLDivElement;
     this.labelEl = this.root.querySelector('.action-label') as HTMLDivElement;
+    this.dashBtn = this.root.querySelector('.dash-btn') as HTMLButtonElement;
+    this.dashCdFill = this.root.querySelector('.dash-cd-fill') as HTMLDivElement;
     this.setActionContext('NONE');
 
     this.joyBase.addEventListener('pointerdown', this.onJoyDown);
@@ -49,6 +61,11 @@ export class InputController {
     window.addEventListener('pointercancel', this.onActUp);
     this.actionBtn.addEventListener('contextmenu', this.prevent);
     this.joyBase.addEventListener('contextmenu', this.prevent);
+
+    this.dashBtn.addEventListener('pointerdown', this.onDashDown);
+    window.addEventListener('pointerup', this.onDashUp);
+    window.addEventListener('pointercancel', this.onDashUp);
+    this.dashBtn.addEventListener('contextmenu', this.prevent);
 
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
@@ -119,11 +136,34 @@ export class InputController {
     this.actionBtn.classList.remove('pressed');
   };
 
+  private onDashDown = (e: PointerEvent): void => {
+    if (this.dashPointer !== null) return;
+    e.preventDefault();
+    this.dashPointer = e.pointerId;
+    this.dashPressedFlag = true;
+    this.dashBtn.classList.add('pressed');
+  };
+
+  private onDashUp = (e: PointerEvent): void => {
+    if (e.pointerId !== this.dashPointer) return;
+    this.dashPointer = null;
+    if (!this.keyDashHeld) this.dashBtn.classList.remove('pressed');
+  };
+
   private static isActionKey(k: string): boolean {
     return k === ' ' || k === 'e' || k === 'enter';
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
+    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+      e.preventDefault();
+      if (!this.keyDashHeld) {
+        this.keyDashHeld = true;
+        this.dashPressedFlag = true;
+        this.dashBtn.classList.add('pressed');
+      }
+      return;
+    }
     const k = e.key.toLowerCase();
     if (InputController.isActionKey(k)) {
       e.preventDefault();
@@ -141,6 +181,11 @@ export class InputController {
   };
 
   private onKeyUp = (e: KeyboardEvent): void => {
+    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+      this.keyDashHeld = false;
+      if (this.dashPointer === null) this.dashBtn.classList.remove('pressed');
+      return;
+    }
     const k = e.key.toLowerCase();
     if (InputController.isActionKey(k)) {
       this.keyActionHeld = false;
@@ -153,7 +198,18 @@ export class InputController {
   private onBlur = (): void => {
     this.keys.clear();
     this.keyActionHeld = false;
+    this.keyDashHeld = false;
+    this.dashBtn.classList.remove('pressed');
   };
+
+  setDashCooldown(cooldown: number, maxCooldown = 1.6): void {
+    const ratio = cooldown > 0.01 ? Math.max(0, Math.min(1, cooldown / Math.max(0.01, maxCooldown))) : 0;
+    const pct = Math.round(ratio * 100);
+    if (pct === this.lastDashCdPct) return;
+    this.lastDashCdPct = pct;
+    this.dashBtn.classList.toggle('on-cooldown', pct > 0);
+    this.dashCdFill.style.height = `${pct}%`;
+  }
 
   setActionContext(ctx: ActionContext): void {
     this.ctx = ctx;
@@ -184,8 +240,10 @@ export class InputController {
       moveZ: mz,
       actionPressed: this.pressedFlag,
       actionHeld: this.touchHeld || this.keyActionHeld,
+      dashPressed: this.dashPressedFlag,
     };
     this.pressedFlag = false;
+    this.dashPressedFlag = false;
     return input;
   }
 
@@ -195,6 +253,9 @@ export class InputController {
       this.touchX = 0;
       this.touchZ = 0;
       this.touchHeld = false;
+      this.dashPointer = null;
+      this.dashPressedFlag = false;
+      this.dashBtn.classList.remove('pressed');
     }
   }
 
@@ -204,6 +265,8 @@ export class InputController {
     window.removeEventListener('pointercancel', this.onJoyUp);
     window.removeEventListener('pointerup', this.onActUp);
     window.removeEventListener('pointercancel', this.onActUp);
+    window.removeEventListener('pointerup', this.onDashUp);
+    window.removeEventListener('pointercancel', this.onDashUp);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);

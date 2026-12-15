@@ -71,7 +71,14 @@ export class SoundEngine {
     osc.stop(t0 + t.dur + 0.02);
   }
 
-  private noise(start: number, dur: number, vol: number, freq: number, type: BiquadFilterType = 'bandpass'): void {
+  private noise(
+    start: number,
+    dur: number,
+    vol: number,
+    freq: number,
+    type: BiquadFilterType = 'bandpass',
+    toFreq?: number,
+  ): void {
     if (!this.ctx || !this.master) return;
     const c = this.ctx;
     if (!this.noiseBuf) {
@@ -86,7 +93,10 @@ export class SoundEngine {
     src.buffer = this.noiseBuf;
     const f = c.createBiquadFilter();
     f.type = type;
-    f.frequency.value = freq;
+    f.frequency.setValueAtTime(freq, t0);
+    if (toFreq !== undefined) {
+      f.frequency.exponentialRampToValueAtTime(Math.max(1, toFreq), t0 + dur);
+    }
     const g = c.createGain();
     g.gain.setValueAtTime(vol, t0);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
@@ -143,6 +153,10 @@ export class SoundEngine {
         break;
       case 'shift_end':
         [523, 659, 784, 1047].forEach((f, i) => this.tone({ freq: f, dur: i === 3 ? 0.6 : 0.16, vol: 0.28, type: 'triangle', start: i * 0.15 }));
+        break;
+      case 'dash':
+        this.noise(0, 0.15, 0.42, 700, 'bandpass', 2600);
+        this.tone({ freq: 260, to: 760, dur: 0.11, vol: 0.22, type: 'triangle', filter: 1800 });
         break;
     }
   }
